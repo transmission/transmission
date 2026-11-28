@@ -1822,6 +1822,13 @@ ReadResult tr_peerMsgsImpl::read_piece_data(MessageReader& payload)
 
     logtrace(this, fmt::format("got {:d} bytes for req {:d}:{:d}->{:d}", len, piece, offset, len));
 
+    // Not a block of this torrent, which has none until its metainfo arrives.
+    if (loc.byte >= tor_.total_size())
+    {
+        logwarn(this, fmt::format("got a block past the end of the torrent ({:d}:{:d}->{:d})", piece, offset, len));
+        return { ReadState::Err, len };
+    }
+
     if (loc.block_offset + len > block_size)
     {
         logwarn(this, fmt::format("got unaligned block {:d} ({:d}:{:d}->{:d})", block, piece, offset, len));
