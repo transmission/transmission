@@ -787,7 +787,7 @@ tr_quark tr_quark_new(std::string_view str)
     auto* perma = new char[len + 1];
     std::copy_n(std::begin(str), len, perma);
     perma[len] = '\0';
-    my_runtime.emplace_back(perma);
+    my_runtime.emplace_back(perma, len);
     return ret;
 }
 
