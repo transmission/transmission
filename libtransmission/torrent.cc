@@ -2270,6 +2270,12 @@ void tr_torrent::on_block_received(tr_block_index_t const block)
 {
     TR_ASSERT(session->am_in_session_thread());
 
+    // Not one of this torrent's blocks.
+    if (block >= block_count())
+    {
+        return;
+    }
+
     if (has_block(block))
     {
         tr_logAddDebugTor(this, "we have this block already...");
