@@ -404,7 +404,9 @@ jobs:
           if grep 'warning:' makelog; then exit 1; fi
 
   clang-tidy-libtransmission-win32:
-    runs-on: windows-2025
+    # windows-2025's MSVC STL rejects Clang older than 22 (error STL1000),
+    # and this project's clang-tidy is 20
+    runs-on: windows-2022
     needs: what-to-make
     if: |
       needs.what-to-make.outputs.make-core == 'true' ||
@@ -1037,7 +1039,8 @@ jobs:
   utp-disabled:
     needs: [ make-source-tarball, what-to-make ]
     if: ${{ needs.what-to-make.outputs.make-core == 'true' }}
-    runs-on: ubuntu-latest
+    # ubuntu-26.04's clang 21 can't compile its fmt 10.1.1 headers
+    runs-on: ubuntu-24.04
     steps:
       - name: Show Configuration
         run: |
@@ -1380,7 +1383,8 @@ jobs:
   crypto:
     needs: [ make-source-tarball, what-to-make ]
     if: ${{ needs.what-to-make.outputs.make-core == 'true' && needs.what-to-make.outputs.make-tests == 'true' }}
-    runs-on: ubuntu-latest
+    # ubuntu-26.04's clang 21 can't compile its fmt 10.1.1 headers
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
