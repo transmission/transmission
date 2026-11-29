@@ -126,8 +126,9 @@ Here is a sample of the three basic types: respectively Boolean, Number and Stri
 #### Peer Port
  * **peer_port:** Number (default = 51413)
  * **peer_port_random_high:** Number (default = 65535)
- * **peer_port_random_low:** Number (default = 1024)
- * **peer_port_random_on_start:** Boolean (default = false)
+ * **peer_port_random_low:** Number (default = 49152)
+ * **peer_port_random_on_start:** Boolean (default = false) Use a random port between `peer_port_random_low` and `peer_port_random_high` instead of `peer_port` each time Transmission starts.
+   _Note: This may slow down downloads, especially for torrents with few peers. Peers that learned the previous port keep trying it until a tracker, DHT or PEX gives them the new one, which can take 30 minutes or more._
  * **port_forwarding_enabled:** Boolean (default = true) Enable [UPnP](https://en.wikipedia.org/wiki/Universal_Plug_and_Play) or [NAT-PMP](https://en.wikipedia.org/wiki/NAT_Port_Mapping_Protocol).
 
 #### Queuing
