@@ -1039,7 +1039,8 @@ jobs:
   utp-disabled:
     needs: [ make-source-tarball, what-to-make ]
     if: ${{ needs.what-to-make.outputs.make-core == 'true' }}
-    runs-on: ubuntu-latest
+    # ubuntu-26.04's clang 21 can't compile its fmt 10.1.1 headers
+    runs-on: ubuntu-24.04
     steps:
       - name: Show Configuration
         run: |
@@ -1382,7 +1383,8 @@ jobs:
   crypto:
     needs: [ make-source-tarball, what-to-make ]
     if: ${{ needs.what-to-make.outputs.make-core == 'true' && needs.what-to-make.outputs.make-tests == 'true' }}
-    runs-on: ubuntu-latest
+    # ubuntu-26.04's clang 21 can't compile its fmt 10.1.1 headers
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
