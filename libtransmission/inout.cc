@@ -172,6 +172,16 @@ void read_or_write_bytes(
     }
 }
 
+// Whether all `len` bytes starting at `loc` are inside the torrent.
+[[nodiscard]] constexpr bool is_in_torrent(
+    tr_torrent const& tor,
+    tr_block_info::Location const& loc,
+    uint64_t const len) noexcept
+{
+    auto const total_size = tor.total_size();
+    return loc.byte < total_size && len <= total_size - loc.byte;
+}
+
 void read_or_write_piece(
     tr_torrent const& tor,
     bool const writable,
@@ -180,7 +190,7 @@ void read_or_write_piece(
     uint64_t buflen,
     tr_error& error)
 {
-    if (loc.piece >= tor.piece_count())
+    if (!is_in_torrent(tor, loc, buflen))
     {
         error.set_from_errno(EINVAL);
         return;
