@@ -73,6 +73,9 @@ private:
     // the current position in the task; i.e., the next block to save
     tr_block_info::Location loc_;
 
+    // the number of bytes asked for by the request in flight
+    uint64_t chunk_size_ = {};
+
     libtransmission::StackBuffer<tr_block_info::BlockSize, std::byte, std::ratio<5, 1>> content_;
 };
 
@@ -440,7 +443,9 @@ void tr_webseed_task::on_partial_data_fetched(tr_web::FetchResponse const& web_r
         return;
     }
 
-    task->content_.add(std::data(body), std::size(body));
+    // Use only the bytes we asked for: a server may send more.
+    auto const n_used = std::min(uint64_t{ std::size(body) }, task->chunk_size_);
+    task->content_.add(std::data(body), static_cast<size_t>(n_used));
     task->use_fetched_blocks();
 
     if (task->loc_.byte < task->end_byte_)
@@ -484,6 +489,7 @@ void tr_webseed_task::request_next_chunk()
     auto const left_in_task = end_byte_ - downloaded_loc.byte;
     auto const this_chunk = std::min(left_in_file, left_in_task);
     TR_ASSERT(this_chunk > 0U);
+    chunk_size_ = this_chunk;
 
     webseed_->connection_limiter.task_started();
 
