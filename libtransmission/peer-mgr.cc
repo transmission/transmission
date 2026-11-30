@@ -1233,6 +1233,11 @@ void tr_peerMgrFree(tr_peerMgr* manager)
 
 std::vector<tr_block_span_t> tr_peerMgrGetNextRequests(tr_torrent* torrent, tr_peer const* peer, size_t numwant)
 {
+    if (torrent->is_stopping())
+    {
+        return {};
+    }
+
     TR_ASSERT(!torrent->is_done());
 
     if (auto& controller = torrent->swarm->wishlist_controller)

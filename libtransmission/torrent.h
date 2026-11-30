@@ -1329,6 +1329,7 @@ private:
 
     void on_metainfo_updated();
     void on_metainfo_completed();
+    [[nodiscard]] bool reject_blocked_files();
     void on_have_all_metainfo();
     void on_piece_completed(tr_piece_index_t piece);
     void on_piece_failed(tr_piece_index_t piece);

@@ -609,6 +609,11 @@ void tr_torrent::start(bool bypass_queue, std::optional<bool> has_any_local_data
 
     auto const lock = unique_lock();
 
+    if (reject_blocked_files())
+    {
+        return;
+    }
+
     switch (activity())
     {
     case TR_STATUS_SEED:
@@ -861,6 +866,66 @@ void tr_torrent::on_metainfo_updated()
     checked_pieces_ = tr_bitfield{ size_t(piece_count()) };
 }
 
+bool tr_torrent::reject_blocked_files()
+{
+    if (!has_metainfo() || session->settings().blocked_file_suffixes.empty())
+    {
+        return false;
+    }
+
+    auto const ascii_lower = [](char ch)
+    {
+        return ch >= 'A' && ch <= 'Z' ? ch - 'A' + 'a' : ch;
+    };
+    auto suffixes = std::string_view{ session->settings().blocked_file_suffixes };
+    auto suffix = std::string_view{};
+    while (tr_strv_sep(&suffixes, &suffix, ','))
+    {
+        suffix = tr_strv_strip(suffix);
+        if (suffix.size() < 2 || suffix.front() != '.')
+        {
+            continue;
+        }
+
+        auto const matches = [suffix, ascii_lower](std::string_view name)
+        {
+            return name.size() >= suffix.size() &&
+                std::equal(
+                       suffix.begin(),
+                       suffix.end(),
+                       name.end() - suffix.size(),
+                       [ascii_lower](char lhs, char rhs) { return ascii_lower(lhs) == ascii_lower(rhs); });
+        };
+
+        auto const reject = [this](std::string_view name)
+        {
+            error().set_local_error(fmt::format(fmt::runtime(_("Blocked file suffix: {path}")), fmt::arg("path", name)));
+            start_when_stable_ = false;
+            set_is_queued(false);
+            if (is_running())
+            {
+                stop_soon();
+            }
+            set_dirty();
+            mark_changed();
+            return true;
+        };
+
+        if (matches(name()))
+        {
+            return reject(name());
+        }
+        for (tr_file_index_t i = 0; i < file_count(); ++i)
+        {
+            if (matches(file_subpath(i)))
+            {
+                return reject(file_subpath(i));
+            }
+        }
+    }
+    return false;
+}
+
 void tr_torrent::on_metainfo_completed()
 {
     // we can look for files now that we know what files are in the torrent
@@ -1018,6 +1083,10 @@ void tr_torrent::init(tr_ctor const& ctor)
 
     torrent_announcer = session->announcer_->addTorrent(this, &tr_torrent::on_tracker_response);
 
+    if (reject_blocked_files())
+    {
+        return;
+    }
     if (auto const has_metainfo = this->has_metainfo(); is_new_torrent && has_metainfo)
     {
         on_metainfo_completed();
@@ -1044,13 +1113,17 @@ void tr_torrent::set_metainfo(tr_torrent_metainfo tm)
     TR_ASSERT(!has_metainfo());
     metainfo_ = std::move(tm);
     on_metainfo_updated();
+    auto const rejected = reject_blocked_files();
 
     got_metainfo_(this);
     session->onMetadataCompleted(id());
     set_dirty();
     mark_edited();
 
-    on_metainfo_completed();
+    if (!rejected)
+    {
+        on_metainfo_completed();
+    }
     this->on_announce_list_changed();
 }
 

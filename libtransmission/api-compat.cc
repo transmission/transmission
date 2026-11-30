@@ -59,7 +59,7 @@ struct KeyLookupTable
     }
 };
 
-auto constexpr RpcKeys = std::array<ApiKey, 212U>{ {
+auto constexpr RpcKeys = std::array<ApiKey, 213U>{ {
     { .current = TR_KEY_active_torrent_count, .legacy = TR_KEY_active_torrent_count_camel_APICOMPAT },
     { .current = TR_KEY_activity_date, .legacy = TR_KEY_activity_date_camel_APICOMPAT },
     { .current = TR_KEY_added_date, .legacy = TR_KEY_added_date_camel_APICOMPAT },
@@ -74,6 +74,7 @@ auto constexpr RpcKeys = std::array<ApiKey, 212U>{ {
     { .current = TR_KEY_anti_brute_force_enabled, .legacy = TR_KEY_anti_brute_force_enabled_kebab_APICOMPAT },
     { .current = TR_KEY_anti_brute_force_threshold, .legacy = TR_KEY_anti_brute_force_threshold_kebab_APICOMPAT },
     { .current = TR_KEY_bandwidth_priority, .legacy = TR_KEY_bandwidth_priority_camel_APICOMPAT },
+    { .current = TR_KEY_blocked_file_suffixes, .legacy = TR_KEY_blocked_file_suffixes_kebab_APICOMPAT },
     { .current = TR_KEY_blocklist_enabled, .legacy = TR_KEY_blocklist_enabled_kebab_APICOMPAT },
     { .current = TR_KEY_blocklist_size, .legacy = TR_KEY_blocklist_size_kebab_APICOMPAT },
     { .current = TR_KEY_blocklist_url, .legacy = TR_KEY_blocklist_url_kebab_APICOMPAT },
@@ -277,7 +278,7 @@ auto constexpr RpcKeys = std::array<ApiKey, 212U>{ {
     { .current = TR_KEY_torrent_verify, .legacy = TR_KEY_torrent_verify_kebab_APICOMPAT },
 } };
 
-auto constexpr SessionKeys = std::array<ApiKey, 139U>{ {
+auto constexpr SessionKeys = std::array<ApiKey, 140U>{ {
     { .current = TR_KEY_activity_date, .legacy = TR_KEY_activity_date_kebab_APICOMPAT },
     { .current = TR_KEY_added_date, .legacy = TR_KEY_added_date_kebab_APICOMPAT },
     { .current = TR_KEY_alt_speed_down, .legacy = TR_KEY_alt_speed_down_kebab_APICOMPAT },
@@ -295,6 +296,7 @@ auto constexpr SessionKeys = std::array<ApiKey, 139U>{ {
     { .current = TR_KEY_bind_address_ipv4, .legacy = TR_KEY_bind_address_ipv4_kebab_APICOMPAT },
     { .current = TR_KEY_bind_address_ipv6, .legacy = TR_KEY_bind_address_ipv6_kebab_APICOMPAT },
     { .current = TR_KEY_blocklist_date, .legacy = TR_KEY_blocklist_date_kebab_APICOMPAT },
+    { .current = TR_KEY_blocked_file_suffixes, .legacy = TR_KEY_blocked_file_suffixes_kebab_APICOMPAT },
     { .current = TR_KEY_blocklist_enabled, .legacy = TR_KEY_blocklist_enabled_kebab_APICOMPAT },
     { .current = TR_KEY_blocklist_updates_enabled, .legacy = TR_KEY_blocklist_updates_enabled_kebab_APICOMPAT },
     { .current = TR_KEY_blocklist_url, .legacy = TR_KEY_blocklist_url_kebab_APICOMPAT },

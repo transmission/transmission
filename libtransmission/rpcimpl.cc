@@ -2183,6 +2183,17 @@ using SessionAccessors = std::pair<SessionGetter, SessionSetter>;
         });
 
     map.try_emplace(
+        TR_KEY_blocked_file_suffixes,
+        [](tr_session const& src) -> tr_variant { return src.settings().blocked_file_suffixes; },
+        [](tr_session& tgt, tr_variant const& src, ErrorInfo& /*err*/)
+        {
+            if (auto const val = src.value_if<std::string_view>())
+            {
+                tgt.set_blocked_file_suffixes(*val);
+            }
+        });
+
+    map.try_emplace(
         TR_KEY_blocklist_enabled,
         [](tr_session const& src) -> tr_variant { return src.blocklist_enabled(); },
         [](tr_session& tgt, tr_variant const& src, ErrorInfo& /*err*/)

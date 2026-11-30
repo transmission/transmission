@@ -72,6 +72,8 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "bind_address_ipv4"sv, // daemon, tr_session::Settings
     "bind_address_ipv6"sv, // daemon, tr_session::Settings
     "bitfield"sv, // .resume
+    "blocked-file-suffixes"sv, // daemon, rpc, tr_session::Settings
+    "blocked_file_suffixes"sv, // daemon, rpc, tr_session::Settings
     "blocklist-date"sv, // gtk app, qt app
     "blocklist-enabled"sv, // daemon, gtk app, rpc, tr_session::Settings
     "blocklist-size"sv, // rpc

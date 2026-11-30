@@ -462,6 +462,11 @@ public:
         return settings_;
     }
 
+    void set_blocked_file_suffixes(std::string_view suffixes)
+    {
+        settings_.blocked_file_suffixes = suffixes;
+    }
+
     // paths
 
     [[nodiscard]] constexpr std::string const& configDir() const noexcept
