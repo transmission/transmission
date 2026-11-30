@@ -274,6 +274,19 @@ export class PrefsDialog extends EventTarget {
     root.append(input);
     const download_dir = input;
 
+    label = document.createElement('label');
+    label.textContent = 'Blocked file extensions:';
+    root.append(label);
+
+    input = document.createElement('input');
+    input.type = 'text';
+    input.id = makeUUID();
+    input.dataset.key = 'blocked_file_suffixes';
+    input.placeholder = '.exe,.zip';
+    label.setAttribute('for', input.id);
+    root.append(input);
+    const blocked_file_suffixes = input;
+
     let cal = PrefsDialog._createCheckAndLabel(
       'incomplete-dir-div',
       'Use temporary folder:',
@@ -372,6 +385,7 @@ export class PrefsDialog extends EventTarget {
 
     return {
       autostart_check,
+      blocked_file_suffixes,
       download_dir,
       download_queue_check,
       download_queue_input,

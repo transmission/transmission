@@ -1692,6 +1692,13 @@ void add_torrent_impl(struct tr_rpc_idle_data* data, tr_ctor& ctor)
         return;
     }
 
+    if (tor->rejected_by_file_suffix())
+    {
+        tor->queue_blocked_file_removal();
+        tr_rpc_idle_done(data, Error::INVALID_PARAMS, tor->error().errmsg());
+        return;
+    }
+
     data->session->rpcNotify(TR_RPC_TORRENT_ADDED, tor->id());
     data->args_out.try_emplace(
         TR_KEY_torrent_added,
@@ -2179,6 +2186,17 @@ using SessionAccessors = std::pair<SessionGetter, SessionSetter>;
             if (auto const val = src.value_if<int64_t>())
             {
                 tgt.set_anti_brute_force_limit(static_cast<size_t>(*val));
+            }
+        });
+
+    map.try_emplace(
+        TR_KEY_blocked_file_suffixes,
+        [](tr_session const& src) -> tr_variant { return src.settings().blocked_file_suffixes; },
+        [](tr_session& tgt, tr_variant const& src, ErrorInfo& /*err*/)
+        {
+            if (auto const val = src.value_if<std::string_view>())
+            {
+                tgt.set_blocked_file_suffixes(*val);
             }
         });
 

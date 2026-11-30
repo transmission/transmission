@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 
 #include <libtransmission/error.h>
+#include <libtransmission/peer-mgr.h>
 #include <libtransmission/torrent-magnet.h>
 #include <libtransmission/torrent-metainfo.h>
 
@@ -19,6 +20,86 @@ namespace tr::test
 {
 
 using TorrentMagnetTest = SessionTest;
+
+namespace
+{
+std::string make_two_file_info(std::string_view second_file)
+{
+    return "d5:filesld6:lengthi1e4:pathl9:video.mkveed6:lengthi1e4:pathl" + std::to_string(second_file.size()) + ":" +
+        std::string{ second_file } + "eee4:name4:Show12:piece lengthi16384e6:pieces20:" + std::string(20, '\0') + "e";
+}
+} // namespace
+
+TEST_F(TorrentMagnetTest, blockedSuffixRejectsMixedTorrent)
+{
+    session_->set_blocked_file_suffixes(" .zip, .exe ");
+    auto ctor = tr_ctor{ session_ };
+    ASSERT_TRUE(ctor.set_metainfo("d4:info" + make_two_file_info("setup.EXE") + "e"));
+    tr_ctorSetPaused(&ctor, TR_FORCE, false);
+
+    auto* const tor = tr_torrentNew(&ctor, nullptr);
+    ASSERT_NE(tor, nullptr);
+    EXPECT_EQ(tor->activity(), TR_STATUS_STOPPED);
+    EXPECT_TRUE(tor->error().is_local_error());
+    EXPECT_NE(tor->error().errmsg().find("setup.EXE"), std::string::npos);
+    tor->start(true, {});
+    EXPECT_EQ(tor->activity(), TR_STATUS_STOPPED);
+}
+
+TEST_F(TorrentMagnetTest, blockedSuffixAllowsUnmatchedFiles)
+{
+    session_->set_blocked_file_suffixes(".exe,.zip");
+    auto ctor = tr_ctor{ session_ };
+    ASSERT_TRUE(ctor.set_metainfo("d4:info" + make_two_file_info("notes.exe.txt") + "e"));
+    tr_ctorSetPaused(&ctor, TR_FORCE, true);
+
+    auto* const tor = createTorrentAndWaitForVerifyDone(&ctor);
+    ASSERT_NE(tor, nullptr);
+    EXPECT_FALSE(tor->error().is_local_error());
+}
+
+TEST_F(TorrentMagnetTest, blockedMagnetStopsBeforePayloadRequests)
+{
+    session_->set_blocked_file_suffixes(".exe,.zip");
+    auto const info = make_two_file_info("payload.zip");
+    auto metainfo = tr_torrent_metainfo{};
+    ASSERT_TRUE(metainfo.parse_benc("d4:info" + info + "e"));
+    auto ctor = tr_ctor{ session_ };
+    ASSERT_TRUE(ctor.set_metainfo_from_magnet_link(metainfo.info_hash_string()));
+    tr_ctorSetPaused(&ctor, TR_FORCE, false);
+
+    auto* const tor = tr_torrentNew(&ctor, nullptr);
+    ASSERT_NE(tor, nullptr);
+    auto const id = tor->id();
+    EXPECT_FALSE(tor->has_metainfo());
+    ASSERT_TRUE(waitFor([tor] { return tor->is_running(); }, 5s));
+
+    auto metadata_processed = std::promise<bool>{};
+    auto result = metadata_processed.get_future();
+    auto const subscription = tor->got_metainfo_.connect_scoped(
+        [&metadata_processed](tr_torrent* changed)
+        {
+            metadata_processed.set_value(
+                changed->has_metainfo() && changed->is_stopping() && tr_peerMgrGetNextRequests(changed, nullptr, 1).empty() &&
+                changed->error().is_local_error() && changed->error().errmsg().find("payload.zip") != std::string::npos);
+        });
+    session_->run_in_session_thread(
+        [tor, info]()
+        {
+            tor->maybe_start_metadata_transfer(info.size());
+            tor->set_metadata_piece(0, info.data(), info.size());
+        });
+
+    ASSERT_EQ(result.wait_for(5s), std::future_status::ready);
+    ASSERT_TRUE(result.get());
+    EXPECT_TRUE(waitFor(
+        [this, id]
+        {
+            auto const lock = session_->unique_lock();
+            return session_->torrents().get(id) == nullptr;
+        },
+        5s));
+}
 
 TEST_F(TorrentMagnetTest, getMetadataPiece)
 {

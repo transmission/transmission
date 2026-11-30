@@ -810,6 +810,12 @@ struct tr_torrent
 
     void start(bool bypass_queue, std::optional<bool> has_any_local_data);
 
+    [[nodiscard]] bool rejected_by_file_suffix() const noexcept
+    {
+        return blocked_file_rejection_;
+    }
+    void queue_blocked_file_removal();
+
     [[nodiscard]] constexpr auto has_changed_since(time_t when) const noexcept
     {
         return date_changed_ > when;
@@ -1329,6 +1335,7 @@ private:
 
     void on_metainfo_updated();
     void on_metainfo_completed();
+    [[nodiscard]] bool reject_blocked_files();
     void on_have_all_metainfo();
     void on_piece_completed(tr_piece_index_t piece);
     void on_piece_failed(tr_piece_index_t piece);
@@ -1442,6 +1449,7 @@ private:
 
     uint16_t max_connected_peers_ = TrDefaultPeerLimitTorrent;
 
+    bool blocked_file_rejection_ = false;
     bool is_deleting_ = false;
     bool is_dirty_ = false;
     bool is_queued_ = false;
