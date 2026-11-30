@@ -1605,7 +1605,13 @@ ReadResult tr_peerMsgsImpl::process_peer_message(uint8_t id, MessageReader& payl
         ui32 = payload.to_uint32();
         logtrace(this, fmt::format("got Have: {:d}", ui32));
 
-        if (tor_.has_metainfo() && ui32 >= tor_.piece_count())
+        // Without the metainfo there is no piece count to check the index against.
+        if (!tor_.has_metainfo())
+        {
+            break;
+        }
+
+        if (ui32 >= tor_.piece_count())
         {
             publish(tr_peer_event::GotError(ERANGE));
             return { ReadState::Err, {} };
