@@ -227,6 +227,9 @@ export class Transmission extends EventTarget {
               ? Prefs.DisplayFull
               : Prefs.DisplayCompact;
           break;
+        case 'toggle-sequential-download':
+          this._toggleSequentialDownload();
+          break;
         case 'trash-selected-torrents':
           this._removeSelectedTorrents(true);
           break;
@@ -1123,6 +1126,20 @@ TODO: fix this when notifications get fixed
   _reannounceTorrents(torrents) {
     this.remote.reannounceTorrents(
       Transmission._getTorrentIds(torrents),
+      this.refreshTorrents,
+      this,
+    );
+  }
+
+  _toggleSequentialDownload() {
+    const torrents = this.getSelectedTorrents();
+    if (torrents.length === 0) {
+      return;
+    }
+    const sequential = !torrents.every((t) => t.isSequentialDownload());
+    this.remote.setSequentialDownload(
+      Transmission._getTorrentIds(torrents),
+      sequential,
       this.refreshTorrents,
       this,
     );

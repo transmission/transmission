@@ -153,6 +153,16 @@ export class Remote {
     );
   }
 
+  setSequentialDownload(torrentIds, sequential, callback, context) {
+    this.sendTorrentSetRequests(
+      'torrent_set',
+      torrentIds,
+      { sequential_download: sequential },
+      callback,
+      context,
+    );
+  }
+
   loadDaemonStats(callback, context) {
     const o = {
       id: 'webui',

@@ -298,6 +298,17 @@ export class PrefsDialog extends EventTarget {
     const autostart_check = cal.check;
 
     cal = PrefsDialog._createCheckAndLabel(
+      'sequential-download-div',
+      'Sequential download',
+    );
+    cal.check.title =
+      'Download new torrents in piece order, starting at the first piece.';
+    cal.check.dataset.key = 'sequential_download';
+    cal.label.title = cal.check.title;
+    root.append(cal.root);
+    const sequential_download_check = cal.check;
+
+    cal = PrefsDialog._createCheckAndLabel(
       'suffix-div',
       `Append "part" to incomplete files' names`,
     );
@@ -379,6 +390,7 @@ export class PrefsDialog extends EventTarget {
       incomplete_dir_input,
       register_handler_button,
       root,
+      sequential_download_check,
       stop_idle_check,
       stop_idle_input,
       stop_ratio_check,

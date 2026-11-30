@@ -1415,6 +1415,11 @@ a {
     }
   }
 
+  .context-menuitem-check {
+    display: inline-block;
+    width: 16px;
+  }
+
   .context-menuitem {
     font-size: 13px;
     list-style: none;
@@ -1690,13 +1695,18 @@ dialog {
   input {
     margin-bottom: 15px;
 
+    &[type='checkbox'] {
+      margin-bottom: 0;
+    }
+
     &[type='file'] {
       width: 100%;
       box-sizing: border-box;
     }
   }
 
-  #auto-start-label {
+  #auto-start-label,
+  #sequential-download-label {
     margin-left: 5px;
   }
 }
