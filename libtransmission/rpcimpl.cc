@@ -855,7 +855,7 @@ namespace make_torrent_field_helpers
     case TR_KEY_group:
         return tr_variant::unmanaged_string(tor.bandwidth_group().sv());
     case TR_KEY_hash_string:
-        return tr_variant::unmanaged_string(tor.info_hash_string().sv());
+        return tor.info_hash_string().sv();
     case TR_KEY_have_unchecked:
         return st.have_unchecked;
     case TR_KEY_have_valid:
