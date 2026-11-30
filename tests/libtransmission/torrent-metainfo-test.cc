@@ -95,6 +95,19 @@ TEST_F(TorrentMetainfoTest, bucket)
     }
 }
 
+// 3.00 named these files with the name's path separators replaced by '_'
+TEST_F(TorrentMetainfoTest, migratesLegacyFileForANameWithASlash)
+{
+    static auto constexpr Hash = "0123456789abcdef0123456789abcdef01234567"sv;
+    auto const dir = tr_pathbuf{ sandboxDir(), "/resume"sv };
+    auto const legacy = tr_pathbuf{ dir, "/a_b."sv, Hash.substr(0, 16), ".resume"sv };
+    createFileWithContents(legacy, "de"sv);
+
+    EXPECT_TRUE(tr_torrent_metainfo::migrate_file(dir, "a/b"sv, Hash, ".resume"sv));
+    EXPECT_FALSE(tr_sys_path_exists(legacy));
+    EXPECT_TRUE(tr_sys_path_exists(tr_pathbuf{ dir, '/', Hash, ".resume"sv }));
+}
+
 TEST_F(TorrentMetainfoTest, parseBencFuzzRegressions)
 {
     static auto constexpr Tests = std::array<std::string_view, 1>{

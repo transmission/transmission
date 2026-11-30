@@ -787,7 +787,13 @@ std::string tr_torrent_metainfo::make_filename(
     }
     else
     {
-        filename.append(name, '.', info_hash_string.substr(0, 16));
+        // 3.00 named these with the name's path separators replaced by '_'
+        auto basename = std::string{ name };
+        std::replace(std::begin(basename), std::end(basename), '/', '_');
+#ifdef _WIN32
+        std::replace(std::begin(basename), std::end(basename), '\\', '_');
+#endif
+        filename.append(basename, '.', info_hash_string.substr(0, 16));
     }
     filename.append(suffix);
     return std::string{ filename.sv() };
