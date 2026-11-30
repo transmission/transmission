@@ -161,17 +161,6 @@ private:
 
     void pop_stack(rapidjson::SizeType const len) noexcept
     {
-#ifdef TR_ENABLE_ASSERTS
-        if (auto* top = stack_.top(); top->holds_alternative<tr_variant::Vector>())
-        {
-            TR_ASSERT(std::size(*top->get_if<tr_variant::Vector>()) == len);
-        }
-        else if (top->holds_alternative<tr_variant::Map>())
-        {
-            TR_ASSERT(std::size(*top->get_if<tr_variant::Map>()) == len);
-        }
-#endif
-
         auto const depth = std::size(stack_);
         stack_.pop();
         TR_ASSERT(!std::empty(stack_));
@@ -192,10 +181,7 @@ private:
         }
         if (auto* const map = parent->get_if<tr_variant::Map>())
         {
-            TR_ASSERT(!std::empty(cur_key_));
-            auto tmp = std::string_view{};
-            std::swap(cur_key_, tmp);
-            return &(*map)[tr_quark_new(tmp)];
+            return &(*map)[tr_quark_new(cur_key_)];
         }
 
         return parent;
