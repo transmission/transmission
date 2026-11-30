@@ -1692,6 +1692,13 @@ void add_torrent_impl(struct tr_rpc_idle_data* data, tr_ctor& ctor)
         return;
     }
 
+    if (tor->rejected_by_file_suffix())
+    {
+        tor->queue_blocked_file_removal();
+        tr_rpc_idle_done(data, Error::INVALID_PARAMS, tor->error().errmsg());
+        return;
+    }
+
     data->session->rpcNotify(TR_RPC_TORRENT_ADDED, tor->id());
     data->args_out.try_emplace(
         TR_KEY_torrent_added,

@@ -582,7 +582,7 @@ Response parameters: `path`, `name`, and `id`, holding the torrent ID integer
 | `anti_brute_force_enabled` | boolean | true means to enable a basic brute force protection for RPC server
 | `blocklist_enabled` | boolean | true means enabled
 | `blocklist_size` | number | number of rules in the blocklist
-| `blocked_file_suffixes` | string | comma-separated case-insensitive suffixes that prevent a matching torrent from starting or requesting payload
+| `blocked_file_suffixes` | string | comma-separated case-insensitive suffixes that reject matching adds and remove matching magnets before requesting payload |
 | `blocklist_url` | string | location of the blocklist to use for `blocklist_update`
 | `cache_size_mib` | number |**DEPRECATED** This property will be removed in Transmission 5.0.0. Clients should stop using this property now.
 | `config_dir` | string | location of transmission's configuration directory

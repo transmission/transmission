@@ -70,6 +70,7 @@ TEST_F(TorrentMagnetTest, blockedMagnetStopsBeforePayloadRequests)
 
     auto* const tor = tr_torrentNew(&ctor, nullptr);
     ASSERT_NE(tor, nullptr);
+    auto const id = tor->id();
     EXPECT_FALSE(tor->has_metainfo());
     ASSERT_TRUE(waitFor([tor] { return tor->is_running(); }, 5s));
 
@@ -79,7 +80,8 @@ TEST_F(TorrentMagnetTest, blockedMagnetStopsBeforePayloadRequests)
         [&metadata_processed](tr_torrent* changed)
         {
             metadata_processed.set_value(
-                changed->has_metainfo() && changed->is_stopping() && tr_peerMgrGetNextRequests(changed, nullptr, 1).empty());
+                changed->has_metainfo() && changed->is_stopping() && tr_peerMgrGetNextRequests(changed, nullptr, 1).empty() &&
+                changed->error().is_local_error() && changed->error().errmsg().find("payload.zip") != std::string::npos);
         });
     session_->run_in_session_thread(
         [tor, info]()
@@ -90,9 +92,13 @@ TEST_F(TorrentMagnetTest, blockedMagnetStopsBeforePayloadRequests)
 
     ASSERT_EQ(result.wait_for(5s), std::future_status::ready);
     ASSERT_TRUE(result.get());
-    EXPECT_TRUE(waitFor([tor] { return tor->activity() == TR_STATUS_STOPPED; }, 5s));
-    EXPECT_TRUE(tor->error().is_local_error());
-    EXPECT_NE(tor->error().errmsg().find("payload.zip"), std::string::npos);
+    EXPECT_TRUE(waitFor(
+        [this, id]
+        {
+            auto const lock = session_->unique_lock();
+            return session_->torrents().get(id) == nullptr;
+        },
+        5s));
 }
 
 TEST_F(TorrentMagnetTest, getMetadataPiece)

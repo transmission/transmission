@@ -900,6 +900,7 @@ bool tr_torrent::reject_blocked_files()
         auto const reject = [this](std::string_view name)
         {
             error().set_local_error(fmt::format(fmt::runtime(_("Blocked file suffix: {path}")), fmt::arg("path", name)));
+            blocked_file_rejection_ = true;
             start_when_stable_ = false;
             set_is_queued(false);
             if (is_running())
@@ -924,6 +925,22 @@ bool tr_torrent::reject_blocked_files()
         }
     }
     return false;
+}
+
+void tr_torrent::queue_blocked_file_removal()
+{
+    // Reject before requesting payload. Remove only the torrent record and metainfo:
+    // a file at the advertised path could have existed before this torrent was added.
+    session->queue_session_thread(
+        [session = session, id = id()]()
+        {
+            if (auto* const tor = session->torrents().get(id); tor != nullptr && tor->rejected_by_file_suffix())
+            {
+                tr_logAddWarnTor(tor, std::string{ tor->error().errmsg() });
+                session->rpcNotify(TR_RPC_TORRENT_REMOVING, id);
+                tr_torrentRemove(tor, false);
+            }
+        });
 }
 
 void tr_torrent::on_metainfo_completed()
@@ -1125,6 +1142,10 @@ void tr_torrent::set_metainfo(tr_torrent_metainfo tm)
         on_metainfo_completed();
     }
     this->on_announce_list_changed();
+    if (rejected)
+    {
+        queue_blocked_file_removal();
+    }
 }
 
 tr_torrent* tr_torrentNew(tr_ctor* ctor, tr_torrent** setme_duplicate_of)

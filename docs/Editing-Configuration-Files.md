@@ -64,7 +64,7 @@ Here is a sample of the three basic types: respectively Boolean, Number and Stri
 
 #### [Blocklists](./Blocklists.md)
 
- * **blocked_file_suffixes:** String (default = empty). Comma-separated, case-insensitive suffixes, for example `.exe,.zip`. A matching torrent name or file path stops the whole torrent before requesting payload. Magnets are checked once their metadata arrives. Archive members are not inspected.
+ * **blocked_file_suffixes:** String (default = empty). Comma-separated, case-insensitive suffixes, for example `.exe,.zip`. A match in a torrent name or file path prevents payload requests. RPC adds with matching metadata fail; matching magnets are removed after their metadata arrives. Existing files are not deleted and archive members are not inspected.
  * **blocklist_url:** String (default = https://www.example.com/blocklist)
  * **blocklist_enabled:** Boolean (default = false)
 
