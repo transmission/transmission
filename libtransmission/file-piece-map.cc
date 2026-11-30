@@ -229,6 +229,11 @@ tr_files_wanted::tr_files_wanted(tr_file_piece_map const* const fpm)
 
 void tr_files_wanted::set(tr_file_index_t const file, bool const wanted)
 {
+    if (file >= fpm_->file_count())
+    {
+        return;
+    }
+
     wanted_.set(file, wanted);
 }
 
