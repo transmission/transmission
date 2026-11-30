@@ -13,6 +13,7 @@
 #include "test-fixtures.h"
 
 using QuarkTest = ::libtransmission::test::TransmissionTest;
+using namespace std::literals;
 
 TEST_F(QuarkTest, allPredefinedKeysCanBeLookedUp)
 {
@@ -31,4 +32,12 @@ TEST_F(QuarkTest, newQuarkByStringView)
     auto constexpr UniqueString = std::string_view{ "this string is not a predefined quark" };
     auto const q = tr_quark_new(UniqueString);
     EXPECT_EQ(UniqueString, tr_quark_get_string_view(q));
+}
+
+TEST_F(QuarkTest, newQuarkWithEmbeddedNul)
+{
+    static auto constexpr UniqueString = "this string has an embedded\0NUL"sv;
+    auto const q = tr_quark_new(UniqueString);
+    EXPECT_EQ(UniqueString, tr_quark_get_string_view(q));
+    EXPECT_EQ(q, tr_quark_new(UniqueString));
 }
