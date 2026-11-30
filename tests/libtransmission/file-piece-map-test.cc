@@ -410,3 +410,15 @@ TEST_F(FilePieceMapTest, wanted)
     expected_pieces_wanted.set_has_none();
     compare_to_expected();
 }
+
+TEST_F(FilePieceMapTest, wantedBounds)
+{
+    auto const fpm = tr_file_piece_map{ block_info_, std::data(FileSizes), std::size(FileSizes) };
+    auto files_wanted = tr_files_wanted(&fpm);
+    tr_file_index_t const n_files = fpm.file_count();
+
+    // an index past the last file must not change any file's state
+    files_wanted.set(0U, false);
+    files_wanted.set(n_files, true);
+    EXPECT_FALSE(files_wanted.file_wanted(0U));
+}
