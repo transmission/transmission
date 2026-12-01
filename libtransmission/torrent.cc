@@ -2233,6 +2233,18 @@ void tr_torrent::on_piece_failed(tr_piece_index_t const piece)
     got_bad_piece_(this, piece);
 }
 
+void tr_torrent::on_piece_unreadable(tr_piece_index_t const piece)
+{
+    tr_logAddWarnTor(
+        this,
+        fmt::format(fmt::runtime(_("Unable to read piece #{piece}, downloading it again")), fmt::arg("piece", piece)));
+
+    // The piece could not be tested, so nothing shows that its data is wrong:
+    // it is not counted as corrupt, and no peer is blamed for it.
+    set_has_piece(piece, false);
+    lost_piece_(this, piece);
+}
+
 void tr_torrent::on_block_received(tr_block_index_t const block)
 {
     TR_ASSERT(session->am_in_session_thread());
@@ -2264,7 +2276,11 @@ void tr_torrent::on_block_received(tr_block_index_t const block)
             continue;
         }
 
-        if (check_piece(piece).value_or(false))
+        if (auto const pass = check_piece(piece); !pass)
+        {
+            on_piece_unreadable(piece);
+        }
+        else if (*pass)
         {
             on_piece_completed(piece);
         }
@@ -2598,7 +2614,7 @@ void tr_torrent::mark_changed()
     // If the piece was read and does not match its checksum, the local data
     // is not what we thought it was. Stop claiming the piece so that it gets
     // downloaded again. A piece that could not be read is left alone, since
-    // it may be readable again later, e.g. when a drive is reconnected.
+    // it may be readable again later, e.g. when its drive is reconnected.
     if (pass && !checked && has_piece(piece))
     {
         tr_logAddWarnTor(

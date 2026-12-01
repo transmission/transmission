@@ -1330,6 +1330,7 @@ private:
     void on_have_all_metainfo();
     void on_piece_completed(tr_piece_index_t piece);
     void on_piece_failed(tr_piece_index_t piece);
+    void on_piece_unreadable(tr_piece_index_t piece);
     void on_file_completed(tr_file_index_t file);
     void on_tracker_response(tr_tracker_event const* event);
 

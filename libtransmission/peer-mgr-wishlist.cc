@@ -157,7 +157,7 @@ void Wishlist::on_lost_piece(tr_piece_index_t const piece)
 {
     on_got_bad_piece(piece);
 
-    // Peers were told that we have this piece, so get it back before starting on new ones.
+    // All of this piece was downloaded before, so get it back before starting on new ones.
     if (auto const iter = find_by_piece(piece); iter != std::end(candidates_))
     {
         iter->priority = TR_PRI_HIGH;

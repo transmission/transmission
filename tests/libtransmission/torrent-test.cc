@@ -42,6 +42,37 @@ auto constexpr TorFilenames = std::array{
     tr_torrentStatAsync(session, [promise](std::vector<tr_stat> stats) { promise->set_value(std::move(stats)); });
     return future;
 }
+
+struct ReportedPieces
+{
+    std::vector<tr_piece_index_t> bad;
+    std::vector<tr_piece_index_t> lost;
+};
+
+// Tells the torrent that every block of the piece has arrived, which makes it
+// test the piece, and returns the pieces that it reported as bad or lost.
+[[nodiscard]] ReportedPieces receivePiece(tr_session* const session, tr_torrent* const tor, tr_piece_index_t const piece)
+{
+    auto reported = ReportedPieces{};
+    auto done = std::promise<void>{};
+    session->run_in_session_thread(
+        [&]()
+        {
+            auto const bad_tag = tor->got_bad_piece_.connect_scoped([&reported](tr_torrent*, tr_piece_index_t bad_piece)
+                                                                    { reported.bad.push_back(bad_piece); });
+            auto const lost_tag = tor->lost_piece_.connect_scoped([&reported](tr_torrent*, tr_piece_index_t lost_piece)
+                                                                  { reported.lost.push_back(lost_piece); });
+
+            for (auto [block, end] = tor->block_span_for_piece(piece); block < end; ++block)
+            {
+                tor->on_block_received(block);
+            }
+
+            done.set_value();
+        });
+    EXPECT_EQ(std::future_status::ready, done.get_future().wait_for(5s));
+    return reported;
+}
 } // namespace
 
 TEST_F(TorrentTest, queueMoveUp)
@@ -231,6 +262,46 @@ TEST_F(TorrentTest, statAsyncIgnoresAnEmptyCallback)
 
     tr_logSetQueueEnabled(false);
     tr_logSetLevel(old_level);
+}
+
+TEST_F(TorrentTest, downloadedPieceThatFailsItsChecksumIsCorrupt)
+{
+    static auto constexpr Piece = tr_piece_index_t{ 0U };
+
+    // the torrent is missing its first piece, and the data on disk in its place is wrong
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
+    ASSERT_NE(nullptr, tor);
+    ASSERT_FALSE(tor->has_piece(Piece));
+
+    auto const reported = receivePiece(session_, tor, Piece);
+
+    EXPECT_FALSE(tor->has_piece(Piece));
+    EXPECT_EQ(std::vector{ Piece }, reported.bad);
+    EXPECT_TRUE(std::empty(reported.lost));
+    EXPECT_EQ(tor->piece_size(Piece), tr_torrentStat(tor).corrupt_ever);
+
+    tr_torrentRemove(tor, false);
+}
+
+TEST_F(TorrentTest, downloadedPieceThatCannotBeReadIsNotCorrupt)
+{
+    static auto constexpr Piece = tr_piece_index_t{ 0U };
+
+    // none of the torrent's files exist, so the piece cannot be read back
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::NoFiles);
+    ASSERT_NE(nullptr, tor);
+    ASSERT_FALSE(tor->has_piece(Piece));
+
+    auto const reported = receivePiece(session_, tor, Piece);
+
+    // the piece is wanted again, but nothing shows that its data
+    // was wrong, so it is not reported as bad, which blames peers
+    EXPECT_FALSE(tor->has_piece(Piece));
+    EXPECT_TRUE(std::empty(reported.bad));
+    EXPECT_EQ(std::vector{ Piece }, reported.lost);
+    EXPECT_EQ(0U, tr_torrentStat(tor).corrupt_ever);
+
+    tr_torrentRemove(tor, false);
 }
 
 namespace tr::test
