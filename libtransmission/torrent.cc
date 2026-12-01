@@ -29,7 +29,7 @@
 #include "libtransmission/error.h"
 #include "libtransmission/file-utils.h"
 #include "libtransmission/file.h"
-#include "libtransmission/inout.h" // tr_ioTestPiece()
+#include "libtransmission/inout.h" // recalculate_hash()
 #include "libtransmission/log.h"
 #include "libtransmission/magnet-metainfo.h"
 #include "libtransmission/peer-common.h"
@@ -2029,10 +2029,11 @@ void tr_torrent::set_file_priorities(tr_file_index_t const* files, tr_file_index
 
 // ---
 
-bool tr_torrent::check_piece(tr_piece_index_t const piece) const
+std::optional<bool> tr_torrent::check_piece(tr_piece_index_t const piece) const
 {
-    auto const pass = tr_ioTestPiece(*this, piece);
-    tr_logAddTraceTor(this, fmt::format("[LAZY] tr_torrent.checkPiece tested piece {}, pass=={}", piece, pass));
+    auto const hash = recalculate_hash(*this, piece);
+    auto const pass = hash ? std::optional<bool>{ *hash == piece_hash(piece) } : std::nullopt;
+    tr_logAddTraceTor(this, fmt::format("[LAZY] tr_torrent.checkPiece tested piece {}, pass=={}", piece, pass.value_or(false)));
     return pass;
 }
 
@@ -2263,7 +2264,7 @@ void tr_torrent::on_block_received(tr_block_index_t const block)
             continue;
         }
 
-        if (check_piece(piece))
+        if (check_piece(piece).value_or(false))
         {
             on_piece_completed(piece);
         }
@@ -2587,11 +2588,25 @@ void tr_torrent::mark_changed()
         return true;
     }
 
-    bool const checked = check_piece(piece);
+    auto const pass = check_piece(piece);
+    bool const checked = pass.value_or(false);
     mark_changed();
     set_dirty();
 
     checked_pieces_.set(piece, checked);
+
+    // If the piece was read and does not match its checksum, the local data
+    // is not what we thought it was. Stop claiming the piece so that it gets
+    // downloaded again. A piece that could not be read is left alone, since
+    // it may be readable again later, e.g. when a drive is reconnected.
+    if (pass && !checked && has_piece(piece))
+    {
+        tr_logAddDebugTor(this, fmt::format("Piece {}, which we thought we had, failed its checksum test", piece));
+        set_has_piece(piece, false);
+        set_needs_completeness_check();
+        lost_piece_(this, piece);
+    }
+
     return checked;
 }
 
