@@ -1696,6 +1696,51 @@ dialog {
     }
   }
 
+  .destination-folder {
+    display: flex;
+    gap: 5px;
+    margin-bottom: 15px;
+
+    input {
+      flex: 1;
+      margin-bottom: 0;
+      min-width: 0;
+    }
+
+    button,
+    select {
+      background-color: var(--color-bg-popup);
+      border: 1px solid var(--color-border-default);
+      border-radius: 4px;
+      color: var(--color-fg-on-popup);
+      flex: 0 0 32px;
+      padding: 4px;
+      width: 32px;
+    }
+
+    select {
+      text-indent: 100%;
+
+      option {
+        text-indent: 0;
+      }
+    }
+
+    button {
+      display: grid;
+      place-items: center;
+
+      &[aria-pressed='true'] svg {
+        fill: currentColor;
+      }
+    }
+
+    svg {
+      height: 16px;
+      width: 16px;
+    }
+  }
+
   #auto-start-label {
     margin-left: 5px;
   }

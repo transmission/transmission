@@ -6,7 +6,13 @@
 import { AlertDialog } from './alert-dialog.js';
 import { Formatter } from './formatter.js';
 import { getErrorMessage, RPC } from './remote.js';
-import { createDialogContainer, makeUUID } from './utils.js';
+import {
+  createDialogContainer,
+  deepEqual,
+  icon,
+  makeUUID,
+  newOpts,
+} from './utils.js';
 
 // iPadOS can report a desktop Mac user agent, so also check for touch support.
 const ua = navigator.userAgent;
@@ -31,6 +37,9 @@ export class OpenDialog extends EventTarget {
     if (files) {
       this.elements.file_input.files = files;
     }
+    this.update_favorites = () => this._updateFavorites();
+    controller.addEventListener('session-change', this.update_favorites);
+    this._updateFavorites();
     this._updateFreeSpaceInAddDialog();
     this.elements.url_input.focus();
   }
@@ -38,6 +47,10 @@ export class OpenDialog extends EventTarget {
   close() {
     if (!this.closed) {
       clearInterval(this.interval);
+      this.controller.removeEventListener(
+        'session-change',
+        this.update_favorites,
+      );
 
       this.elements.root.remove();
       this.dispatchEvent(new Event('close'));
@@ -61,6 +74,42 @@ export class OpenDialog extends EventTarget {
           bytes > 0 ? `${Formatter.size(bytes)} Free` : '';
       }
     });
+  }
+
+  _updateFavorites() {
+    const favorites = this.controller.session_properties.download_dir_favorites;
+    if (deepEqual(this.favorites, favorites)) {
+      return;
+    }
+    this.favorites = favorites;
+    const { favorites_select } = this.elements;
+    favorites_select.replaceChildren();
+    newOpts(
+      favorites_select,
+      null,
+      favorites.map((path) => [path, path]),
+    );
+    this._updateFavoriteButton();
+  }
+
+  _updateFavoriteButton() {
+    const { favorite_button, favorites_select, folder_input } = this.elements;
+    favorites_select.value = folder_input.value;
+    favorite_button.setAttribute(
+      'aria-pressed',
+      this.favorites.includes(folder_input.value),
+    );
+  }
+
+  _toggleFavorite() {
+    const path = this.elements.folder_input.value;
+    const { favorites } = this;
+    const updated = favorites.includes(path)
+      ? favorites.filter((favorite) => favorite !== path)
+      : [...favorites, path];
+    this.controller.session_properties.download_dir_favorites = updated;
+    this._updateFavorites();
+    this.remote.savePrefs({ download_dir_favorites: updated });
   }
 
   _onConfirm() {
@@ -189,10 +238,45 @@ export class OpenDialog extends EventTarget {
     input = document.createElement('input');
     input.type = 'text';
     input.id = 'add-dialog-folder-input';
-    input.addEventListener('change', () => this._updateFreeSpaceInAddDialog());
+    input.addEventListener('change', () => {
+      this._updateFreeSpaceInAddDialog();
+      this._updateFavoriteButton();
+    });
+    input.addEventListener('input', () => this._updateFavoriteButton());
     input.value = this.controller.session_properties.download_dir;
-    workarea.append(input);
+    const folder = document.createElement('div');
+    folder.classList.add('destination-folder');
+    folder.addEventListener('keyup', (event_) => {
+      if (event_.key === 'Enter' && event_.target !== input) {
+        event_.stopPropagation();
+      }
+    });
+    folder.append(input);
+    workarea.append(folder);
     elements.folder_input = input;
+
+    const select = document.createElement('select');
+    select.setAttribute('aria-label', 'Favorite download folders');
+    select.addEventListener('keydown', (event_) => {
+      if (event_.key.length === 1) {
+        event_.stopPropagation();
+      }
+    });
+    select.addEventListener('change', () => {
+      input.value = select.value;
+      input.dispatchEvent(new Event('change'));
+    });
+    folder.append(select);
+    elements.favorites_select = select;
+
+    const star = document.createElement('button');
+    star.setAttribute('aria-label', 'Favorite download folder');
+    const svg = icon.star();
+    svg.setAttribute('aria-hidden', 'true');
+    star.append(svg);
+    star.addEventListener('click', () => this._toggleFavorite());
+    folder.append(star);
+    elements.favorite_button = star;
 
     const checkarea = document.createElement('div');
     workarea.append(checkarea);

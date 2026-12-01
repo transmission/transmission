@@ -269,6 +269,15 @@ export const icon = Object.freeze({
   speedUp: () => {
     return renderIcon(['polyline', { points: '18 15 12 9 6 15' }]);
   },
+  star: () => {
+    return renderIcon([
+      'polygon',
+      {
+        points:
+          '12 2 15 8.5 22 9.5 17 14.5 18 22 12 18.5 6 22 7 14.5 2 9.5 9 8.5',
+      },
+    ]);
+  },
   start: () => {
     return renderIcon(['polyline', { points: '5 3 19 12 5 21 5 3' }]);
   },

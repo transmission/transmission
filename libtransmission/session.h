@@ -505,6 +505,11 @@ public:
         settings_.download_dir = dir;
     }
 
+    void setDownloadDirFavorites(std::vector<std::string> const& favorites)
+    {
+        settings_.download_dir_favorites = favorites;
+    }
+
     // default trackers
     // (trackers to apply automatically to public torrents)
 

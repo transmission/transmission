@@ -147,6 +147,7 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "download_bytes_per_second"sv, // rpc
     "download_count"sv, // rpc
     "download_dir"sv, // daemon, gtk app, rpc, tr_session::Settings
+    "download_dir_favorites"sv, // rpc, tr::SessionSettings
     "download_dir_free_space"sv, // rpc
     "download_limit"sv, // rpc
     "download_limited"sv, // rpc
