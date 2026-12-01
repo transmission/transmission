@@ -2601,7 +2601,9 @@ void tr_torrent::mark_changed()
     // it may be readable again later, e.g. when a drive is reconnected.
     if (pass && !checked && has_piece(piece))
     {
-        tr_logAddDebugTor(this, fmt::format("Piece {}, which we thought we had, failed its checksum test", piece));
+        tr_logAddWarnTor(
+            this,
+            fmt::format(fmt::runtime(_("Piece #{piece} is corrupt, downloading it again")), fmt::arg("piece", piece)));
         set_has_piece(piece, false);
         set_needs_completeness_check();
         lost_piece_(this, piece);
