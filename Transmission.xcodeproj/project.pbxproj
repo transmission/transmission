@@ -660,6 +660,13 @@
 		FAAF00000000000000001325 /* libwebtorrent-datachannel.a in Frameworks */ = {isa = PBXBuildFile; fileRef = FAAF0000000000000000106B /* libwebtorrent-datachannel.a */; };
 		FAAF00000000000000001326 /* libwebtorrent-juice.a in Frameworks */ = {isa = PBXBuildFile; fileRef = FAAF00000000000000001039 /* libwebtorrent-juice.a */; };
 		FAAF00000000000000001327 /* libwebtorrent-usrsctp.a in Frameworks */ = {isa = PBXBuildFile; fileRef = FAAF00000000000000001003 /* libwebtorrent-usrsctp.a */; };
+		FAAF00000000000000001337 /* video_layers_allocation.cpp in Sources */ = {isa = PBXBuildFile; fileRef = FAAF00000000000000001330 /* video_layers_allocation.cpp */; };
+		FAAF00000000000000001338 /* av1rtpdepacketizer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = FAAF00000000000000001331 /* av1rtpdepacketizer.cpp */; };
+		FAAF00000000000000001339 /* vp8rtppacketizer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = FAAF00000000000000001332 /* vp8rtppacketizer.cpp */; };
+		FAAF0000000000000000133A /* vp8rtpdepacketizer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = FAAF00000000000000001333 /* vp8rtpdepacketizer.cpp */; };
+		FAAF0000000000000000133B /* vp9rtppacketizer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = FAAF00000000000000001334 /* vp9rtppacketizer.cpp */; };
+		FAAF0000000000000000133C /* vp9rtpdepacketizer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = FAAF00000000000000001335 /* vp9rtpdepacketizer.cpp */; };
+		FAAF0000000000000000133D /* rtcpapphandler.cpp in Sources */ = {isa = PBXBuildFile; fileRef = FAAF00000000000000001336 /* rtcpapphandler.cpp */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -1781,6 +1788,13 @@
 		FAAF000000000000000010F4 /* websocketserver.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = "websocketserver.cpp"; path = "third-party/libdatachannel/src/impl/websocketserver.cpp"; sourceTree = SOURCE_ROOT; };
 		FAAF000000000000000010F6 /* wstransport.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = "wstransport.cpp"; path = "third-party/libdatachannel/src/impl/wstransport.cpp"; sourceTree = SOURCE_ROOT; };
 		FAAF000000000000000010F8 /* wshandshake.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = "wshandshake.cpp"; path = "third-party/libdatachannel/src/impl/wshandshake.cpp"; sourceTree = SOURCE_ROOT; };
+		FAAF00000000000000001330 /* video_layers_allocation.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "third-party/libdatachannel/src/video_layers_allocation.cpp"; sourceTree = SOURCE_ROOT; };
+		FAAF00000000000000001331 /* av1rtpdepacketizer.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "third-party/libdatachannel/src/av1rtpdepacketizer.cpp"; sourceTree = SOURCE_ROOT; };
+		FAAF00000000000000001332 /* vp8rtppacketizer.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "third-party/libdatachannel/src/vp8rtppacketizer.cpp"; sourceTree = SOURCE_ROOT; };
+		FAAF00000000000000001333 /* vp8rtpdepacketizer.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "third-party/libdatachannel/src/vp8rtpdepacketizer.cpp"; sourceTree = SOURCE_ROOT; };
+		FAAF00000000000000001334 /* vp9rtppacketizer.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "third-party/libdatachannel/src/vp9rtppacketizer.cpp"; sourceTree = SOURCE_ROOT; };
+		FAAF00000000000000001335 /* vp9rtpdepacketizer.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "third-party/libdatachannel/src/vp9rtpdepacketizer.cpp"; sourceTree = SOURCE_ROOT; };
+		FAAF00000000000000001336 /* rtcpapphandler.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "third-party/libdatachannel/src/rtcpapphandler.cpp"; sourceTree = SOURCE_ROOT; };
 		FAAF0000000000000000106B /* libwebtorrent-datachannel.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libwebtorrent-datachannel.a"; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -3001,6 +3015,13 @@
 				FAAF000000000000000010F4 /* websocketserver.cpp */,
 				FAAF000000000000000010F6 /* wstransport.cpp */,
 				FAAF000000000000000010F8 /* wshandshake.cpp */,
+				FAAF00000000000000001330 /* video_layers_allocation.cpp */,
+				FAAF00000000000000001331 /* av1rtpdepacketizer.cpp */,
+				FAAF00000000000000001332 /* vp8rtppacketizer.cpp */,
+				FAAF00000000000000001333 /* vp8rtpdepacketizer.cpp */,
+				FAAF00000000000000001334 /* vp9rtppacketizer.cpp */,
+				FAAF00000000000000001335 /* vp9rtpdepacketizer.cpp */,
+				FAAF00000000000000001336 /* rtcpapphandler.cpp */,
 			);
 			name = "webtorrent-datachannel";
 			sourceTree = "<group>";
@@ -4376,6 +4397,13 @@
 				FAAF000000000000000010F5 /* websocketserver.cpp in Sources */,
 				FAAF000000000000000010F7 /* wstransport.cpp in Sources */,
 				FAAF000000000000000010F9 /* wshandshake.cpp in Sources */,
+				FAAF00000000000000001337 /* video_layers_allocation.cpp in Sources */,
+				FAAF00000000000000001338 /* av1rtpdepacketizer.cpp in Sources */,
+				FAAF00000000000000001339 /* vp8rtppacketizer.cpp in Sources */,
+				FAAF0000000000000000133A /* vp8rtpdepacketizer.cpp in Sources */,
+				FAAF0000000000000000133B /* vp9rtppacketizer.cpp in Sources */,
+				FAAF0000000000000000133C /* vp9rtpdepacketizer.cpp in Sources */,
+				FAAF0000000000000000133D /* rtcpapphandler.cpp in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
