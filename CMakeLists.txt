@@ -50,10 +50,14 @@ set(EVENT2_MINIMUM 2.1.0)
 # set(FAST_FLOAT_MINIMUM 3...8)
 set(FMT_MINIMUM 8.0.1)
 set(LIBDATACHANNEL_MINIMUM 0.25.0)
+set(USE_SYSTEM_FMT_DEFAULT ${USE_SYSTEM_DEFAULT})
 # Clang >= 20 rejects the compile-time format string checks in {fmt} < 11.1.0.
 # Plain "Clang" only: AppleClang's version numbers don't follow LLVM's.
+# AUTO lets CMake use a sufficiently new system fmt, but falls back to the
+# bundled copy when the system package is too old.
 if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 20)
     set(FMT_MINIMUM 11.1.0)
+    set(USE_SYSTEM_FMT_DEFAULT AUTO)
 endif()
 set(GIOMM_MINIMUM 2.26.0)
 set(GLIBMM_MINIMUM 2.60.0)
@@ -95,7 +99,7 @@ tr_auto_option(USE_SYSTEM_EVENT2 "Use system event2 library" ${USE_SYSTEM_DEFAUL
 tr_auto_option(USE_SYSTEM_DEFLATE "Use system deflate library" ${USE_SYSTEM_DEFAULT})
 tr_auto_option(USE_SYSTEM_DHT "Use system dht library" ${USE_SYSTEM_DEFAULT})
 tr_auto_option(USE_SYSTEM_FAST_FLOAT "Use system fast_float library" ${USE_SYSTEM_DEFAULT})
-tr_auto_option(USE_SYSTEM_FMT "Use system fmt library" ${USE_SYSTEM_DEFAULT})
+tr_auto_option(USE_SYSTEM_FMT "Use system fmt library" ${USE_SYSTEM_FMT_DEFAULT})
 tr_auto_option(USE_SYSTEM_LIBDATACHANNEL "Use system libdatachannel library" AUTO)
 tr_auto_option(USE_SYSTEM_MINIUPNPC "Use system miniupnpc library" ${USE_SYSTEM_DEFAULT})
 tr_auto_option(USE_SYSTEM_NATPMP "Use system natpmp library" ${USE_SYSTEM_DEFAULT})
