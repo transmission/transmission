@@ -7,7 +7,7 @@ Some of Transmission's behavior can also be customized via environment variables
 # GTK / Daemon / CLI
 
 > [!IMPORTANT]
-> Transmisson 4.1.0 started a transition to convert all configuration strings to snake_case.
+> Transmission 4.1.0 started a transition to convert all configuration strings to snake_case.
 >
 > The old kebab-case strings are still the default in Transmission 4, but are deprecated and will be removed in the future.
 > The new snake_case strings will become the default in Transmission 5, but you can adopt them now by starting Transmission
@@ -64,7 +64,7 @@ Here is a sample of the three basic types: respectively Boolean, Number and Stri
 
 #### [Blocklists](./Blocklists.md)
 
- * **blocklist_url:** String (default = https://www.example.com/blocklist)
+ * **blocklist_url:** String (default = http://www.example.com/blocklist)
  * **blocklist_enabled:** Boolean (default = false)
 
 #### [Files and Locations](./Configuration-Files.md)
@@ -92,7 +92,7 @@ Here is a sample of the three basic types: respectively Boolean, Number and Stri
  * **encryption:** String ("allowed" = Prefer unencrypted connections, "preferred" = Prefer encrypted connections, "required" = Require encrypted connections; default = "preferred") [Encryption](https://wiki.vuze.com/w/Message_Stream_Encryption) preference. Encryption may help get around some ISP filtering, but at the cost of slightly higher CPU use.
  * **ip_endpoints_ipv4** String[] (default = ["https://ip4.transmissionbt.com/"]) A list of IP query endpoints to be tried in order, and the first valid result will be cached as the client's global IPv4 address. Specifying an empty array disables IP query for IPv4, but Transmission might not be able to announce your IPv4 address via legacy BEP-7 `&ipv4=` query parameter.
  * **ip_endpoints_ipv6** String[] (default = ["https://ip6.transmissionbt.com/"]) Same as `ip_endpoints_ipv4`, but for IPv6.
- * **lpd_enabled:** Boolean (default = false) Enable [Local Peer Discovery (LPD)](https://en.wikipedia.org/wiki/Local_Peer_Discovery).
+ * **lpd_enabled:** Boolean (default = true) Enable [Local Peer Discovery (LPD)](https://en.wikipedia.org/wiki/Local_Peer_Discovery).
  * **message_level:** Number (0 = None, 1 = Critical, 2 = Error, 3 = Warn, 4 = Info, 5 = Debug, 6 = Trace; default = 4) Set verbosity of Transmission's log messages.
  * **pex_enabled:** Boolean (default = true) Enable [Peer Exchange (PEX)](https://en.wikipedia.org/wiki/Peer_exchange).
  * **pidfile:** String Path to file in which daemon PID will be stored (_transmission-daemon only_)
@@ -153,7 +153,7 @@ Here is a sample of the three basic types: respectively Boolean, Number and Stri
  * **rpc_socket_mode:** String UNIX filesystem mode for the RPC UNIX socket (default: 0750; used when `rpc_bind_address` is a UNIX socket)
  * **rpc_url:** String (default = /transmission/. Added in v2.2)
  * **rpc_username:** String
- * **rpc_whitelist:** String (Comma-delimited list of IP addresses. Wildcards allowed using '\*'. Example: "127.0.0.\*,192.168.\*.\*", Default:  "127.0.0.1")
+ * **rpc_whitelist:** String (Comma-delimited list of IP addresses. Wildcards allowed using '\*'. Example: "127.0.0.\*,192.168.\*.\*", Default: "127.0.0.1,::1")
  * **rpc_whitelist_enabled:** Boolean (default = true)
 
 #### Scheduling

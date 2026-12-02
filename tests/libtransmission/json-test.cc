@@ -281,6 +281,33 @@ TEST_P(JSONTest, unescape)
     EXPECT_EQ("/usr/lib"sv, *sv);
 }
 
+TEST_P(JSONTest, emptyKey)
+{
+    static auto constexpr Input = R"({ "": 1 })"sv;
+
+    auto var = tr_variant_serde::json().inplace().parse(Input).value_or(tr_variant{});
+    auto* map = var.get_if<tr_variant::Map>();
+    ASSERT_NE(map, nullptr);
+
+    auto i = map->value_if<int64_t>(tr_quark_new(""sv));
+    ASSERT_TRUE(i);
+    EXPECT_EQ(1, *i);
+}
+
+TEST_P(JSONTest, duplicateKeys)
+{
+    static auto constexpr Input = R"({ "key": 1, "key": 2 })"sv;
+
+    auto var = tr_variant_serde::json().inplace().parse(Input).value_or(tr_variant{});
+    auto* map = var.get_if<tr_variant::Map>();
+    ASSERT_NE(map, nullptr);
+    EXPECT_EQ(1U, std::size(*map));
+
+    auto i = map->value_if<int64_t>(tr_quark_new("key"sv));
+    ASSERT_TRUE(i);
+    EXPECT_EQ(2, *i);
+}
+
 TEST_P(JSONTest, parseJsonFuzz)
 {
     auto serde = tr_variant_serde::json().inplace();
