@@ -21,8 +21,9 @@
 class tr_natpmp
 {
 public:
-    explicit tr_natpmp(std::optional<tr_address> gateway = {})
+    explicit tr_natpmp(std::optional<tr_address> gateway = {}, std::optional<tr_address> source = {})
         : gateway_{ gateway }
+        , source_{ source }
     {
         natpmp_.s = static_cast<decltype(natpmp_.s)>(TR_BAD_SOCKET);
     }
@@ -71,11 +72,15 @@ private:
     [[nodiscard]] bool canSendCommand() const;
 
     void setCommandTime();
+    void bind_to_source();
 
     natpmp_t natpmp_ = {};
 
     // if set, use this gateway instead of the default route's
     std::optional<tr_address> gateway_;
+
+    // if set, send requests from this address (the peer bind address)
+    std::optional<tr_address> source_;
 
     tr_port local_port_;
     tr_port advertised_port_;

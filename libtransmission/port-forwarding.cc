@@ -191,7 +191,7 @@ private:
 
         if (!natpmp_)
         {
-            natpmp_ = std::make_unique<tr_natpmp>(mediator_.natpmp_gateway());
+            natpmp_ = std::make_unique<tr_natpmp>(mediator_.natpmp_gateway(), mediator_.incoming_peer_address());
         }
 
         if (upnp_ == nullptr)
