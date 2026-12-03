@@ -68,7 +68,12 @@ tr_natpmp::PulseResult tr_natpmp::pulse(tr_port local_port, bool is_enabled)
 {
     if (is_enabled && state_ == State::Discover)
     {
-        int val = initnatpmp(&natpmp_, 0, 0);
+        auto const force_gateway = gateway_ && gateway_->is_ipv4();
+        if (force_gateway)
+        {
+            tr_logAddDebug(fmt::format("Using NAT-PMP gateway {}", gateway_->display_name()));
+        }
+        int val = initnatpmp(&natpmp_, force_gateway ? 1 : 0, force_gateway ? gateway_->addr.addr4.s_addr : 0);
         log_val("initnatpmp", val);
         val = sendpublicaddressrequest(&natpmp_);
         log_val("sendpublicaddressrequest", val);

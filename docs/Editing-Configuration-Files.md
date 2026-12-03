@@ -124,6 +124,7 @@ Here is a sample of the three basic types: respectively Boolean, Number and Stri
  * **sequential_download** Boolean (default = false) Enable sequential download by default when adding torrents.
 
 #### Peer Port
+ * **natpmp_gateway:** String (default = "") IPv4 address of the [NAT-PMP](https://en.wikipedia.org/wiki/NAT_Port_Mapping_Protocol) gateway to use. When empty or not a valid IPv4 address, Transmission uses the gateway of the default route. Set this when peer traffic is routed through a different gateway, e.g. a VPN that supports NAT-PMP.
  * **peer_port:** Number (default = 51413)
  * **peer_port_random_high:** Number (default = 65535)
  * **peer_port_random_low:** Number (default = 1024)

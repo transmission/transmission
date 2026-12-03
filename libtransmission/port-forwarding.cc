@@ -53,6 +53,18 @@ public:
         startTimer();
     }
 
+    void natpmp_gateway_changed() override
+    {
+        if (!is_enabled_)
+        {
+            return;
+        }
+
+        // restart so that NAT-PMP is set up again with the new gateway
+        stopForwarding();
+        startTimer();
+    }
+
     void set_enabled(bool enabled) override
     {
         if (enabled)
@@ -179,7 +191,7 @@ private:
 
         if (!natpmp_)
         {
-            natpmp_ = std::make_unique<tr_natpmp>();
+            natpmp_ = std::make_unique<tr_natpmp>(mediator_.natpmp_gateway());
         }
 
         if (upnp_ == nullptr)
