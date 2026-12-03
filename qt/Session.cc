@@ -14,6 +14,7 @@
 #include <QByteArray>
 #include <QClipboard>
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDebug>
 #include <QDesktopServices>
 #include <QFile>
@@ -795,6 +796,7 @@ void Session::updateBlocklist()
         {
             if (auto const size = dictFind<int>(r.args.get(), TR_KEY_blocklist_size); size)
             {
+                prefs_.set(TR_KEY_blocklist_date, QDateTime::currentDateTime());
                 setBlocklistSize(*size);
             }
         });
