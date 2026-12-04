@@ -35,6 +35,7 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "addedDate"sv, // rpc
     "added_date"sv, // .resume, rpc
     "address"sv, // rpc
+    "allow_multiple_connections_per_ip"sv, // tr_session::Settings
     "alt-speed-down"sv, // gtk app, rpc, speed settings
     "alt-speed-enabled"sv, // gtk app, rpc, speed settings
     "alt-speed-time-begin"sv, // rpc, speed settings

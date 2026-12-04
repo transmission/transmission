@@ -80,6 +80,7 @@ public:
         return Fields;
     }
 
+    bool allow_multiple_connections_per_ip = true;
     bool announce_ip_enabled = false;
     bool blocklist_enabled = false;
     bool dht_enabled = true;
@@ -155,6 +156,7 @@ private:
 
 public:
     static constexpr auto Fields = std::make_tuple(
+        Field<&SessionSettings::allow_multiple_connections_per_ip>{ TR_KEY_allow_multiple_connections_per_ip },
         Field<&SessionSettings::announce_ip>{ TR_KEY_announce_ip },
         Field<&SessionSettings::announce_ip_enabled>{ TR_KEY_announce_ip_enabled },
         Field<&SessionSettings::bind_address_ipv4>{ TR_KEY_bind_address_ipv4 },

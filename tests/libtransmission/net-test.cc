@@ -1033,3 +1033,23 @@ TEST_F(NetTest, isValidForPeers)
         }
     }
 }
+
+TEST_F(NetTest, SaddrEqHash)
+{
+    using Saddr_eq = std::equal_to<tr_socket_address>;
+    using Saddr_hash = std::hash<tr_socket_address>;
+    char const* const p0 = "1.2.3.4:5678";
+    char const* const p1 = "1.2.3.4:5679";
+    auto a0 = tr_socket_address::from_string(p0);
+    auto a1 = tr_socket_address::from_string(p1);
+    auto ei = Saddr_eq{ true };
+    auto e = Saddr_eq{ false };
+    auto hi = Saddr_hash{ true };
+    auto h = Saddr_hash{ false };
+    ASSERT_TRUE(a0);
+    ASSERT_TRUE(a1);
+    EXPECT_EQ(ei(*a0, *a1), true);
+    EXPECT_EQ(e(*a0, *a1), false);
+    EXPECT_EQ(hi(*a0), hi(*a1));
+    EXPECT_EQ(h(*a0) == h(*a1), false);
+}
