@@ -349,6 +349,33 @@ TEST_F(SettingsTest, canSaveString)
     EXPECT_EQ(ChangedValue, *val);
 }
 
+TEST_F(SettingsTest, canLoadNatpmpGateway)
+{
+    static auto constexpr Key = TR_KEY_natpmp_gateway;
+    static auto constexpr ChangedValue = std::string_view{ "10.2.0.1" };
+
+    auto settings = tr_session::Settings{};
+    EXPECT_EQ("", settings.natpmp_gateway);
+
+    auto map = tr_variant::Map{ 1U };
+    map.try_emplace(Key, ChangedValue);
+    settings.load(tr_variant{ std::move(map) });
+    EXPECT_EQ(ChangedValue, settings.natpmp_gateway);
+}
+
+TEST_F(SettingsTest, canSaveNatpmpGateway)
+{
+    static auto constexpr Key = TR_KEY_natpmp_gateway;
+    static auto constexpr ChangedValue = std::string_view{ "10.2.0.1" };
+
+    auto settings = tr_session::Settings{};
+    settings.natpmp_gateway = ChangedValue;
+    auto const map = settings.save();
+    auto const val = map.value_if<std::string_view>(Key);
+    ASSERT_TRUE(val);
+    EXPECT_EQ(ChangedValue, *val);
+}
+
 TEST_F(SettingsTest, canLoadNullableString)
 {
     static auto constexpr Key = TR_KEY_proxy_url;

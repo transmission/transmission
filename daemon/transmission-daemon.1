@@ -96,6 +96,9 @@ Peer limit per torrent. Useful on embedded systems where the default might be un
 Enable portmapping via NAT-PMP or UPnP
 .It Fl M Fl -no-portmap
 Disable portmapping
+.It Fl -natpmp-gateway Ar ipv4-address
+Use this gateway for NAT-PMP instead of the default one.
+Useful when peer traffic is routed through a different gateway, e.g. a VPN that supports NAT-PMP.
 .It Fl o Fl -dht
 Enable distributed hash table (DHT).
 .It Fl O Fl -no-dht

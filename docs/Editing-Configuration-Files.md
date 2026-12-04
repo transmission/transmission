@@ -114,7 +114,7 @@ Here is a sample of the three basic types: respectively Boolean, Number and Stri
  * **sleep_per_seconds_during_verify:** Number (default = 100) Controls the duration in milliseconds for which the verification process will pause to reduce disk I/O pressure.
 
 #### Peers
- * **bind_address_ipv4:** String (default = "") Where to listen for peer connections. When no valid IPv4 address is provided, Transmission will bind to "0.0.0.0".
+ * **bind_address_ipv4:** String (default = "") Where to listen for peer connections. When no valid IPv4 address is provided, Transmission will bind to "0.0.0.0". When set, NAT-PMP requests are sent from this address too.
  * **bind_address_ipv6:** String (default = "") Where to listen for peer connections. When no valid IPv6 address is provided, Transmission will try to bind to your default global IPv6 address. If that didn't work, then Transmission will bind to "::".
  * **peer_congestion_algorithm:** String. This is documented on https://www.pps.jussieu.fr/~jch/software/bittorrent/tcp-congestion-control.html.
  * **peer_limit_global:** Number (default = 200)
@@ -124,6 +124,7 @@ Here is a sample of the three basic types: respectively Boolean, Number and Stri
  * **sequential_download** Boolean (default = false) Enable sequential download by default when adding torrents.
 
 #### Peer Port
+ * **natpmp_gateway:** String (default = "") IPv4 address of the [NAT-PMP](https://en.wikipedia.org/wiki/NAT_Port_Mapping_Protocol) gateway to use. When empty or not a valid IPv4 address, Transmission uses the gateway of the default route. Set this when peer traffic is routed through a different gateway, e.g. a VPN that supports NAT-PMP.
  * **peer_port:** Number (default = 51413)
  * **peer_port_random_high:** Number (default = 65535)
  * **peer_port_random_low:** Number (default = 1024)
