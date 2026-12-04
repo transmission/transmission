@@ -255,6 +255,9 @@ export class Torrent extends EventTarget {
   isFinished() {
     return this.fields.is_finished;
   }
+  isSequentialDownload() {
+    return this.fields.sequential_download;
+  }
 
   // derived accessors
   hasExtraInfo() {
@@ -623,6 +626,7 @@ Torrent.Fields.Stats = [
   'recheck_progress',
   'seed_ratio_mode',
   'seed_ratio_limit',
+  'sequential_download',
   'size_when_done',
   'status',
   'trackers',

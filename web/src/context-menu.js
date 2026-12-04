@@ -89,6 +89,15 @@ export class ContextMenu extends EventTarget {
       return item;
     };
 
+    const new_check_item = (action, checked) => {
+      const item = new_item(action);
+      const check = document.createElement('span');
+      check.classList.add('context-menuitem-check');
+      check.textContent = checked ? '✓' : '';
+      item.prepend(check);
+      return item;
+    };
+
     const new_separator = () => {
       const item = document.createElement('div');
       item.classList.add('context-menu-separator');
@@ -168,6 +177,10 @@ export class ContextMenu extends EventTarget {
         root.append(item ? new_item(item) : new_separator());
       }
     } else {
+      const selected = this.controller.getSelectedTorrents();
+      const sequential =
+        selected.length > 0 &&
+        selected.every((tor) => tor.isSequentialDownload());
       root.append(
         new_item('resume-selected-torrents'),
         new_item('resume-selected-torrents-now'),
@@ -188,6 +201,8 @@ export class ContextMenu extends EventTarget {
         new_item('show-move-dialog'),
         new_item('show-rename-dialog'),
         new_item('show-labels-dialog'),
+        new_separator(),
+        new_check_item('toggle-sequential-download', sequential),
         new_separator(),
         new_item('reannounce-selected-torrents'),
         new_separator(),
