@@ -299,7 +299,7 @@ public:
     bool is_host_whitelist_enabled = true;
     bool is_whitelist_enabled = true;
     size_t anti_brute_force_limit = 100U;
-    std::string bind_address_str = "0.0.0.0";
+    std::string bind_address_str = "::";
     std::string host_whitelist_str;
     std::string salted_password;
     std::string url = std::string{ TrDefaultHttpServerBasePath };
