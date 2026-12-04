@@ -849,6 +849,52 @@ void DetailsDialog::refreshUI()
 
     ui_.sizeValueLabel->setText(string);
 
+    // myFilesLabel
+    if (torrents.empty())
+    {
+        string = none;
+    }
+    else
+    {
+        auto n_files = int{};
+        auto n_folders = int{};
+
+        for (Torrent const* const t : torrents)
+        {
+            auto const& files = t->files();
+            n_files += static_cast<int>(std::size(files));
+
+            auto folders = std::set<QString>{};
+
+            for (TorrentFile const& file : files)
+            {
+                auto const& filename = file.filename;
+                auto pos = filename.indexOf(QLatin1Char('/'));
+
+                while (pos != -1)
+                {
+                    folders.insert(filename.left(pos));
+                    pos = filename.indexOf(QLatin1Char('/'), pos + 1);
+                }
+            }
+
+            n_folders += static_cast<int>(std::size(folders));
+        }
+
+        if (n_files == 0)
+        {
+            string = none;
+        }
+        else
+        {
+            auto const files = tr("%Ln file(s)", "", n_files);
+            auto const folders = tr("%Ln folder(s)", "", n_folders);
+            string = tr("%1, %2").arg(files).arg(folders);
+        }
+    }
+
+    ui_.filesValueLabel->setText(string);
+
     // myHashLabel
     if (torrents.empty())
     {
