@@ -2219,9 +2219,13 @@ void tr_peerMsgsImpl::check_request_timeout(time_t const now)
     {
         ok = tor_.ensure_piece_is_checked(req.index);
 
-        if (!ok)
+        // A piece that failed its checksum test is no longer claimed and gets
+        // downloaded again, so there is nothing for the user to do. A piece
+        // that is still claimed could not be read, e.g. because there were
+        // too many open files, so its data is not known to be corrupt.
+        if (!ok && tor_.has_piece(req.index))
         {
-            tor_.error().set_local_error(fmt::format("Please Verify Local Data! Piece #{:d} is corrupt.", req.index));
+            tor_.error().set_local_error(fmt::format("Unable to read piece #{:d}, try again later.", req.index));
         }
     }
 
