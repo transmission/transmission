@@ -2263,6 +2263,17 @@ using SessionAccessors = std::pair<SessionGetter, SessionSetter>;
         });
 
     map.try_emplace(
+        TR_KEY_download_dir_favorites,
+        [](tr_session const& src) { return tr::serializer::to_variant(src.settings().download_dir_favorites); },
+        [](tr_session& tgt, tr_variant const& src, ErrorInfo& /*err*/)
+        {
+            if (auto const val = tr::serializer::to_value<std::vector<std::string>>(src))
+            {
+                tgt.setDownloadDirFavorites(*val);
+            }
+        });
+
+    map.try_emplace(
         TR_KEY_download_dir_free_space,
         [](tr_session const& src) -> tr_variant
         {
