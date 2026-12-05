@@ -49,6 +49,11 @@ set(EVENT2_MINIMUM 2.1.0)
 # The version range currently distributed varies greatly (e.g. Debian Trixie -> 8.0.0, Ubuntu 24.04 -> 3.9.0)
 # set(FAST_FLOAT_MINIMUM 3...8)
 set(FMT_MINIMUM 8.0.1)
+# Clang >= 20 rejects the compile-time format string checks in {fmt} < 11.1.0.
+# Plain "Clang" only: AppleClang's version numbers don't follow LLVM's.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 20)
+    set(FMT_MINIMUM 11.1.0)
+endif()
 set(GIOMM_MINIMUM 2.26.0)
 set(GLIBMM_MINIMUM 2.60.0)
 set(GTKMM3_MINIMUM 3.24.0)

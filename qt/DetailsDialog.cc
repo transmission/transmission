@@ -15,6 +15,7 @@
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QEvent>
+#include <QFile>
 #include <QFont>
 #include <QFontMetrics>
 #include <QHeaderView>
