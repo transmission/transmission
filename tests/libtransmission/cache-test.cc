@@ -34,7 +34,7 @@ protected:
 
     // Cache writes can stop torrents, so they must run in the session thread.
     template<typename Func>
-    auto run_in_session_thread(Func&& func)
+    auto runInSessionThread(Func const& func)
     {
         auto promise = std::promise<std::invoke_result_t<Func>>{};
         auto future = promise.get_future();
@@ -47,18 +47,18 @@ protected:
         SessionTest::SetUp();
 
 #ifdef _WIN32
-        // add_unwritable_torrent() can't make writes fail on Windows,
+        // addUnwritableTorrent() can't make writes fail on Windows,
         // which reports the failed folder creation as success (#9072).
         GTEST_SKIP();
 #endif
 
         auto const limit = Cache::Memory{ uint64_t{ MaxBlocks } * tr_block_info::BlockSize, Cache::Memory::Units::Bytes };
-        EXPECT_EQ(0, run_in_session_thread([this, limit]() { return session_->cache->set_limit(limit); }));
+        EXPECT_EQ(0, runInSessionThread([this, limit]() { return session_->cache->set_limit(limit); }));
     }
 
     // Adds a paused torrent whose writes all fail:
     // a regular file sits where its download folder's parent should be.
-    [[nodiscard]] tr_torrent* add_unwritable_torrent()
+    [[nodiscard]] tr_torrent* addUnwritableTorrent()
     {
         auto const not_a_folder = tr_pathbuf{ sandboxDir(), "/not-a-folder"sv };
         createFileWithContents(not_a_folder, "x"sv);
@@ -72,9 +72,9 @@ protected:
         return tor;
     }
 
-    [[nodiscard]] int write_block(tr_torrent const* const tor, tr_block_index_t const block)
+    [[nodiscard]] int writeBlock(tr_torrent const* const tor, tr_block_index_t const block)
     {
-        return run_in_session_thread(
+        return runInSessionThread(
             [this, tor, block]()
             {
                 auto buf = std::make_unique<Cache::BlockData>(tor->block_size(block));
@@ -85,54 +85,54 @@ protected:
 
 TEST_F(CacheTest, writeErrorDoesNotFailOtherTorrents)
 {
-    auto* const bad = add_unwritable_torrent();
+    auto* const bad = addUnwritableTorrent();
     auto* const good = zeroTorrentInit(ZeroTorrentState::NoFiles);
 
     // overfill the cache with blocks that can't be saved.
     // the failed flush stops their torrent with an error.
     for (tr_block_index_t block = 0; block < MaxBlocks; ++block)
     {
-        EXPECT_EQ(0, write_block(bad, block));
+        EXPECT_EQ(0, writeBlock(bad, block));
     }
-    EXPECT_NE(0, write_block(bad, MaxBlocks));
-    EXPECT_EQ(TR_STAT_LOCAL_ERROR, run_in_session_thread([bad]() { return bad->error().error_type(); }));
+    EXPECT_NE(0, writeBlock(bad, MaxBlocks));
+    EXPECT_EQ(TR_STAT_LOCAL_ERROR, runInSessionThread([bad]() { return bad->error().error_type(); }));
 
     for (tr_block_index_t block = 0; block < MaxBlocks * 2U; ++block)
     {
-        EXPECT_EQ(0, write_block(good, block)) << "block " << block;
+        EXPECT_EQ(0, writeBlock(good, block)) << "block " << block;
     }
 }
 
 TEST_F(CacheTest, writeErrorFailsAnotherTorrentOnlyOnce)
 {
-    auto* const bad = add_unwritable_torrent();
+    auto* const bad = addUnwritableTorrent();
     auto* const good = zeroTorrentInit(ZeroTorrentState::NoFiles);
 
     // fill the cache with blocks that can't be saved; nothing has tried to save them yet
     for (tr_block_index_t block = 0; block < MaxBlocks; ++block)
     {
-        EXPECT_EQ(0, write_block(bad, block));
+        EXPECT_EQ(0, writeBlock(bad, block));
     }
 
     // the trim this write triggers tries to save bad's blocks, so it can fail
-    std::ignore = write_block(good, 0U);
-    EXPECT_EQ(TR_STAT_LOCAL_ERROR, run_in_session_thread([bad]() { return bad->error().error_type(); }));
+    std::ignore = writeBlock(good, 0U);
+    EXPECT_EQ(TR_STAT_LOCAL_ERROR, runInSessionThread([bad]() { return bad->error().error_type(); }));
 
     for (tr_block_index_t block = 1U; block < MaxBlocks * 2U; ++block)
     {
-        EXPECT_EQ(0, write_block(good, block)) << "block " << block;
+        EXPECT_EQ(0, writeBlock(good, block)) << "block " << block;
     }
 }
 
 TEST_F(CacheTest, writeErrorStopsRunningTorrentWithLocalError)
 {
-    auto* const bad = add_unwritable_torrent();
+    auto* const bad = addUnwritableTorrent();
     auto* const good = zeroTorrentInit(ZeroTorrentState::NoFiles);
 
     // a running torrent with an earlier local error, e.g. a resume file that couldn't be saved
     EXPECT_TRUE(tr_torrentSetTrackerList(bad, "")); // stay off the network
     tr_torrentStartNow(bad);
-    run_in_session_thread(
+    runInSessionThread(
         [bad]()
         {
             bad->error().set_local_error("Unable to save resume file");
@@ -141,29 +141,29 @@ TEST_F(CacheTest, writeErrorStopsRunningTorrentWithLocalError)
 
     for (tr_block_index_t block = 0; block < MaxBlocks; ++block)
     {
-        EXPECT_EQ(0, write_block(bad, block));
+        EXPECT_EQ(0, writeBlock(bad, block));
     }
-    EXPECT_NE(0, write_block(bad, MaxBlocks));
-    EXPECT_FALSE(run_in_session_thread([bad]() { return bad->is_running(); }));
+    EXPECT_NE(0, writeBlock(bad, MaxBlocks));
+    EXPECT_FALSE(runInSessionThread([bad]() { return bad->is_running(); }));
 
     for (tr_block_index_t block = 0; block < MaxBlocks * 2U; ++block)
     {
-        EXPECT_EQ(0, write_block(good, block)) << "block " << block;
+        EXPECT_EQ(0, writeBlock(good, block)) << "block " << block;
     }
 }
 
 TEST_F(CacheTest, removedTorrentDoesNotFailOtherTorrents)
 {
-    auto* const bad = add_unwritable_torrent();
+    auto* const bad = addUnwritableTorrent();
     auto* const good = zeroTorrentInit(ZeroTorrentState::NoFiles);
 
     // fill the cache with blocks that can't be saved, then remove their torrent
     for (tr_block_index_t block = 0; block < MaxBlocks; ++block)
     {
-        EXPECT_EQ(0, write_block(bad, block));
+        EXPECT_EQ(0, writeBlock(bad, block));
     }
     auto const bad_id = tr_torrentId(bad);
-    EXPECT_TRUE(run_in_session_thread(
+    EXPECT_TRUE(runInSessionThread(
         [this, bad, bad_id]()
         {
             tr_torrentRemove(bad, false, nullptr, nullptr);
@@ -172,7 +172,7 @@ TEST_F(CacheTest, removedTorrentDoesNotFailOtherTorrents)
 
     for (tr_block_index_t block = 0; block < MaxBlocks * 2U; ++block)
     {
-        EXPECT_EQ(0, write_block(good, block)) << "block " << block;
+        EXPECT_EQ(0, writeBlock(good, block)) << "block " << block;
     }
 }
 
