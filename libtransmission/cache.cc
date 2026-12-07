@@ -39,7 +39,13 @@ Cache::CIter Cache::find_span_end(CIter const& span_begin, CIter const& end) noe
     return span_end == end ? end : std::next(span_end);
 }
 
-std::pair<Cache::CIter, Cache::CIter> Cache::find_biggest_span(CIter const& begin, CIter const& end) noexcept
+bool Cache::can_trim(tr_torrent_id_t const tor_id) const
+{
+    auto const* const tor = torrents_.get(tor_id);
+    return tor != nullptr && (tor->is_running() || tor->error().error_type() != TR_STAT_LOCAL_ERROR);
+}
+
+std::pair<Cache::CIter, Cache::CIter> Cache::find_biggest_span(CIter const& begin, CIter const& end) const
 {
     auto biggest_begin = begin;
     auto biggest_end = begin;
@@ -49,7 +55,7 @@ std::pair<Cache::CIter, Cache::CIter> Cache::find_biggest_span(CIter const& begi
     {
         auto span_end = find_span_end(span_begin, end);
 
-        if (auto const len = std::distance(span_begin, span_end); len > biggest_len)
+        if (auto const len = std::distance(span_begin, span_end); len > biggest_len && can_trim(span_begin->key.first))
         {
             biggest_begin = span_begin;
             biggest_end = span_end;
@@ -242,7 +248,10 @@ int Cache::cache_trim()
 {
     while (std::size(blocks_) > max_blocks_)
     {
-        if (auto const err = flush_biggest(); err != 0)
+        auto const n_blocks = std::size(blocks_);
+
+        // also stop when only blocks that trims skip are left
+        if (auto const err = flush_biggest(); err != 0 || std::size(blocks_) == n_blocks)
         {
             return err;
         }

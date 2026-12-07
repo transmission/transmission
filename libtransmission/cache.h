@@ -56,7 +56,12 @@ private:
 
     [[nodiscard]] static Key make_key(tr_torrent const& tor, tr_block_info::Location loc) noexcept;
 
-    [[nodiscard]] static std::pair<CIter, CIter> find_biggest_span(CIter const& begin, CIter const& end) noexcept;
+    // Trims skip the blocks of a torrent that's gone or stopped with a local error.
+    // A failed write leaves its blocks in the cache, and retrying them in every trim
+    // would fail the other torrents' writes.
+    [[nodiscard]] bool can_trim(tr_torrent_id_t tor_id) const;
+
+    [[nodiscard]] std::pair<CIter, CIter> find_biggest_span(CIter const& begin, CIter const& end) const;
 
     [[nodiscard]] static CIter find_span_end(CIter const& span_begin, CIter const& end) noexcept;
 
