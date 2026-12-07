@@ -46,6 +46,12 @@ protected:
     {
         SessionTest::SetUp();
 
+#ifdef _WIN32
+        // add_unwritable_torrent() can't make writes fail on Windows,
+        // which reports the failed folder creation as success (#9072).
+        GTEST_SKIP();
+#endif
+
         auto const limit = Cache::Memory{ uint64_t{ MaxBlocks } * tr_block_info::BlockSize, Cache::Memory::Units::Bytes };
         EXPECT_EQ(0, run_in_session_thread([this, limit]() { return session_->cache->set_limit(limit); }));
     }
