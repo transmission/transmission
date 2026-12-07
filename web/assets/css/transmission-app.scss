@@ -1271,6 +1271,7 @@ a {
 /// FILE PRIORITY BUTTONS
 
 .file-priority-radiobox {
+  display: flex;
   grid-area: priority;
 
   > * {

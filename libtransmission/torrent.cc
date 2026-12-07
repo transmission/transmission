@@ -1424,6 +1424,26 @@ std::vector<tr_stat> tr_torrentStat(tr_torrent* const* torrents, size_t n_torren
     return ret;
 }
 
+void tr_torrentStatAsync(tr_session* const session, tr_torrent_stats_func callback)
+{
+    tr_return_if_fail(session != nullptr);
+    tr_return_if_fail(callback != nullptr);
+
+    session->queue_session_thread(
+        [session, callback = std::move(callback)]
+        {
+            auto stats = std::vector<tr_stat>{};
+            {
+                auto const lock = session->unique_lock();
+                if (auto const torrents = session->torrents().get_all(); !std::empty(torrents))
+                {
+                    stats = tr_torrentStat(std::data(torrents), std::size(torrents));
+                }
+            }
+            callback(std::move(stats));
+        });
+}
+
 // ---
 
 tr_file_view tr_torrentFile(tr_torrent const* tor, tr_file_index_t file)
@@ -1997,12 +2017,10 @@ tr_block_span_t tr_torrent::block_span_for_file(tr_file_index_t const file) cons
 
 void tr_torrent::set_file_priorities(tr_file_index_t const* files, tr_file_index_t file_count, tr_priority_t priority)
 {
-    if (std::ranges::any_of(
-            files,
-            files + file_count,
-            [this, priority](tr_file_index_t file) { return priority != file_priorities_.file_priority(file); }))
+    auto const lock = unique_lock();
+
+    if (file_priorities_.set(files, file_count, priority))
     {
-        file_priorities_.set(files, file_count, priority);
         priority_changed_(this, files, file_count, priority);
         set_dirty();
         mark_changed();
@@ -2217,6 +2235,12 @@ void tr_torrent::on_piece_failed(tr_piece_index_t const piece)
 void tr_torrent::on_block_received(tr_block_index_t const block)
 {
     TR_ASSERT(session->am_in_session_thread());
+
+    // Not one of this torrent's blocks.
+    if (block >= block_count())
+    {
+        return;
+    }
 
     if (has_block(block))
     {
