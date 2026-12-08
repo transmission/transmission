@@ -16,13 +16,10 @@ static CGFloat const kIconWidthSmall = 12.0;
 // crafted preferences plist smuggle in a function/custom-selector expression and trigger arbitrary Objective-C
 // message dispatch on evaluation. The functions below only ever build/accept the fixed AND/OR/NOT-of-comparisons
 // shape GroupRules.xib's rule editor produces, as a plain property-list schema - nothing else is stored or trusted.
-// remainingNodeBudget caps total nodes visited per tree (and thus per-level fan-out); real-world rules can hold hundreds
-// of keyword criteria in a single OR group, so the budget is generous.
+// remainingNodeBudget is only a runaway guard, far above any real rule: an archive can reference one subpredicate many
+// times, so a tiny file could otherwise expand without bound within the depth limit.
 static NSUInteger const kAutoGroupRuleMaxDepth = 8;
-static NSUInteger const kAutoGroupRuleMaxTotalNodes = 2000;
-//a rule whose schema can't be rebuilt (e.g. it exceeds a limit) is kept here as plain property-list data
-//and written back unchanged on save until the user saves a replacement rule; it is not evaluated
-static NSString* const kRetainedAutoGroupRulesSchemaKey = @"RetainedAutoGroupRulesSchema";
+static NSUInteger const kAutoGroupRuleMaxTotalNodes = 100000;
 
 static NSSet<NSString*>* allowedAutoGroupRuleKeyPaths(void)
 {
@@ -439,19 +436,16 @@ GroupsController* fGroupsInstance = nil;
         //catches the rule editor producing a shape saveGroups would otherwise silently drop later
         NSUInteger assertNodeBudget = kAutoGroupRuleMaxTotalNodes;
         (void)assertNodeBudget; //only used inside NSAssert, which compiles out in Release
-        NSAssert(
-            safeSchemaFromAutoGroupPredicate(predicate, 0, &assertNodeBudget) != nil,
-            @"Auto-assign rule predicate (%@) doesn't match the allowlisted schema and would be silently discarded on save",
-            predicate);
+        NSAssert(safeSchemaFromAutoGroupPredicate(predicate, 0, &assertNodeBudget) != nil,
+                 @"Auto-assign rule predicate (%@) doesn't match the allowlisted schema and would be silently discarded on save",
+                 predicate);
 
         dict[@"AutoGroupRules"] = predicate;
-        [dict removeObjectForKey:kRetainedAutoGroupRulesSchemaKey];
         [GroupsController.groups saveGroups];
     }
     else
     {
         [dict removeObjectForKey:@"AutoGroupRules"];
-        [dict removeObjectForKey:kRetainedAutoGroupRulesSchemaKey];
         [self setUsesAutoAssignRules:NO forIndex:index];
     }
 }
@@ -599,7 +593,6 @@ GroupsController* fGroupsInstance = nil;
         NSDictionary* schema = group[@"AutoGroupRulesSchema"];
         id legacyPredicate = group[@"AutoGroupRules"];
         [group removeObjectForKey:@"AutoGroupRulesSchema"];
-        [group removeObjectForKey:kRetainedAutoGroupRulesSchemaKey];
 
         NSPredicate* rebuilt = nil;
         if ([schema isKindOfClass:NSDictionary.class])
@@ -627,17 +620,7 @@ GroupsController* fGroupsInstance = nil;
                 //unrecognized shape - drop the rule rather than risk evaluating it
                 [group removeObjectForKey:@"AutoGroupRules"];
                 group[@"UsesAutoGroupRules"] = @NO;
-                //keep an unconvertible rule as inert plist data (never a live predicate) instead of losing it;
-                //a legacy rule that only exceeds the node budget still converts with the budget lifted
-                NSUInteger retainNodeBudget = NSUIntegerMax;
-                NSDictionary* retained = [schema isKindOfClass:NSDictionary.class] ?
-                    schema :
-                    safeSchemaFromAutoGroupPredicate(legacyPredicate, 0, &retainNodeBudget);
-                if (retained && [NSPropertyListSerialization propertyList:retained isValidForFormat:NSPropertyListBinaryFormat_v1_0])
-                {
-                    group[kRetainedAutoGroupRulesSchemaKey] = retained;
-                }
-                NSLog(@"Transmission: could not load an auto-assign rule with an unsupported or too large predicate structure");
+                NSLog(@"Transmission: discarded an auto-assign rule with an unsupported predicate structure");
             }
         }
         else if (legacyPredicate != nil)
@@ -676,11 +659,6 @@ GroupsController* fGroupsInstance = nil;
             }
             [tempDict removeObjectForKey:@"AutoGroupRules"];
         }
-        else if (NSDictionary* retained = tempDict[kRetainedAutoGroupRulesSchemaKey])
-        {
-            tempDict[@"AutoGroupRulesSchema"] = retained;
-        }
-        [tempDict removeObjectForKey:kRetainedAutoGroupRulesSchemaKey];
 
         [groups addObject:tempDict];
     }
