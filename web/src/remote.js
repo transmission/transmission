@@ -47,6 +47,7 @@ export class Remote {
     headers.append('cache-control', 'no-cache');
     headers.append('content-type', 'application/json');
     headers.append('pragma', 'no-cache');
+    headers.append('X-Transmission-Rpc-Request', '1');
     if (this._session_id) {
       headers.append(Remote._SessionHeader, this._session_id);
     }

@@ -2408,14 +2408,19 @@ CURL* tr_curl_easy_init(std::string* writebuf, RemoteConfig& config)
         (void)curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0);
     }
 
+    auto const request_header = fmt::format("{}: {}", TrRpcRequestHeader, TrRpcRequestHeaderValue);
+    auto* custom_headers = curl_slist_append(nullptr, request_header.c_str());
     if (auto const& str = config.session_id; !std::empty(str))
     {
         auto const h = fmt::format("{:s}: {:s}", TrRpcSessionIdHeader, str);
-        auto* const custom_headers = curl_slist_append(nullptr, h.c_str());
-
-        (void)curl_easy_setopt(curl, CURLOPT_HTTPHEADER, custom_headers);
-        (void)curl_easy_setopt(curl, CURLOPT_PRIVATE, custom_headers);
+        if (auto* const headers = curl_slist_append(custom_headers, h.c_str()); headers != nullptr)
+        {
+            custom_headers = headers;
+        }
     }
+
+    (void)curl_easy_setopt(curl, CURLOPT_HTTPHEADER, custom_headers);
+    (void)curl_easy_setopt(curl, CURLOPT_PRIVATE, custom_headers);
 
     return curl;
 }

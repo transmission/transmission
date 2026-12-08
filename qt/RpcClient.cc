@@ -69,6 +69,7 @@ void RpcClient::stop()
 {
     session_ = nullptr;
     session_id_.clear();
+    rpc_version_.clear();
     url_.clear();
     network_style_ = tr::api_compat::default_style();
 
@@ -117,6 +118,7 @@ void RpcClient::sendNetworkRequest(QByteArray const& body, QFutureInterface<RpcR
     auto req = QNetworkRequest{};
     req.setUrl(url_);
     req.setRawHeader("Content-Type", "application/json; charset=UTF-8");
+    req.setRawHeader(std::data(TrRpcRequestHeader), std::data(TrRpcRequestHeaderValue));
     req.setRawHeader("User-Agent", "Transmission/" SHORT_VERSION_STRING);
     if (!session_id_.isEmpty())
     {
@@ -198,18 +200,19 @@ void RpcClient::networkRequestFinished(QNetworkReply* reply)
         }
     }
 
-    if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 409 && reply->hasRawHeader(SessionIdHeaderName))
+    auto const session_id_required = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 409 &&
+        reply->hasRawHeader(SessionIdHeaderName);
+    auto const version = reply->rawHeader(VersionHeaderName);
+    if (session_id_required || (!version.isEmpty() && version != rpc_version_))
     {
-        // we got a 409 telling us our session id has expired.
-        // update it and resubmit the request.
-
+        rpc_version_ = version;
         auto version_str = QString::fromUtf8("unknown");
 
-        if (reply->hasRawHeader(VersionHeaderName))
+        if (!version.isEmpty())
         {
             network_style_ = api_compat::Style::Tr5;
 
-            version_str = QString::fromUtf8(reply->rawHeader(VersionHeaderName));
+            version_str = QString::fromUtf8(version);
             if (QVersionNumber::fromString(version_str).majorVersion() > TrRpcVersionSemverMajor)
             {
                 fmt::print(
@@ -233,7 +236,10 @@ void RpcClient::networkRequestFinished(QNetworkReply* reply)
                 version_str.toStdString(),
                 static_cast<int>(network_style_));
         }
+    }
 
+    if (session_id_required)
+    {
         session_id_ = reply->rawHeader(SessionIdHeaderName);
         sendNetworkRequest(reply->property(RequestBodyKey).toByteArray(), promise);
         return;
