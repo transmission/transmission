@@ -99,15 +99,26 @@ std::optional<AddData> AddData::fromWireMetainfo(std::string_view const metainfo
         return create(Utils::toQString(metainfo));
     }
 
-    auto const contents = tr::interop::decode_metainfo_torrent(metainfo);
-    if (!contents)
+    auto const decoded = tr::interop::decode_metainfo(metainfo);
+    if (!decoded)
     {
         return {};
     }
 
     auto ret = AddData{};
+
+    // Adding by filename lets the add dialog show the file it came from, the same way
+    // dropping that file on the window does. The file may have gone since the sender
+    // read it, and older senders never named it: then the contents are all we have.
+    if (decoded->source && QFile::exists(Utils::toQString(*decoded->source)))
+    {
+        ret.type = FILENAME;
+        ret.filename = Utils::toQString(*decoded->source);
+        return ret;
+    }
+
     ret.type = METAINFO;
-    ret.metainfo = QByteArray{ std::data(*contents), static_cast<int>(std::size(*contents)) };
+    ret.metainfo = QByteArray{ std::data(decoded->contents), static_cast<int>(std::size(decoded->contents)) };
     return ret;
 }
 

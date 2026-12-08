@@ -99,6 +99,10 @@ namespace
 
     return filename;
 }
+
+// Marks a wire form that carries the path the contents were read from. Both parts are
+// base64, whose alphabet has no ':', so version, path and contents split unambiguously.
+constexpr std::string_view MetainfoPrefix = "tr-metainfo-v1:"sv;
 } // namespace
 
 std::optional<std::string> encode_metainfo_arg(std::string_view const arg)
@@ -108,9 +112,16 @@ std::optional<std::string> encode_metainfo_arg(std::string_view const arg)
         return std::string{ arg };
     }
 
-    if (auto contents = std::vector<char>{}; tr_file_read(local_filename(arg), contents))
+    auto const filename = local_filename(arg);
+
+    if (auto contents = std::vector<char>{}; tr_file_read(filename, contents))
     {
-        return tr_base64_encode({ std::data(contents), std::size(contents) });
+        auto const source = tr_sys_path_resolve(filename);
+        auto encoded = std::string{ MetainfoPrefix };
+        encoded += tr_base64_encode(std::empty(source) ? std::string_view{ filename } : std::string_view{ source });
+        encoded += ':';
+        encoded += tr_base64_encode({ std::data(contents), std::size(contents) });
+        return encoded;
     }
 
     return {};
@@ -136,8 +147,35 @@ std::vector<std::string> encode_metainfo_args(std::vector<std::string> const& ar
     return metainfos;
 }
 
-std::optional<std::string> decode_metainfo_torrent(std::string_view const metainfo)
+namespace
 {
+[[nodiscard]] std::optional<decoded_metainfo> decode_versioned_metainfo(std::string_view const metainfo)
+{
+    auto const rest = metainfo.substr(std::size(MetainfoPrefix));
+    auto const sep = rest.find(':');
+    if (sep == std::string_view::npos)
+    {
+        return {};
+    }
+
+    auto contents = tr_base64_decode(rest.substr(sep + 1U));
+    if (std::empty(contents) || !tr_torrent_metainfo{}.parse_benc(contents))
+    {
+        return {};
+    }
+
+    return decoded_metainfo{ std::move(contents), tr_base64_decode(rest.substr(0U, sep)) };
+}
+} // namespace
+
+std::optional<decoded_metainfo> decode_metainfo(std::string_view const metainfo)
+{
+    if (tr_strv_starts_with(metainfo, MetainfoPrefix))
+    {
+        return decode_versioned_metainfo(metainfo);
+    }
+
+    // Senders that predate the path-carrying form wrote the contents alone.
     // Decoding alone proves nothing. base64's alphabet includes '/', so a path decodes to
     // bytes as readily as a torrent does. Only parsing tells them apart.
     auto contents = tr_base64_decode(metainfo);
@@ -146,7 +184,7 @@ std::optional<std::string> decode_metainfo_torrent(std::string_view const metain
         return {};
     }
 
-    return contents;
+    return decoded_metainfo{ std::move(contents), std::nullopt };
 }
 
 } // namespace tr::interop
