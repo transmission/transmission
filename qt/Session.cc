@@ -527,18 +527,20 @@ using TorrentProperties = Session::TorrentProperties;
                 TR_KEY_download_limit,
                 TR_KEY_download_limited,
                 TR_KEY_downloaded_ever,
-                TR_KEY_file_stats,
+                TR_KEY_files,
                 TR_KEY_have_unchecked,
                 TR_KEY_honors_session_limits,
                 TR_KEY_id,
                 TR_KEY_peer_limit,
                 TR_KEY_peers,
+                TR_KEY_priorities,
                 TR_KEY_seed_idle_limit,
                 TR_KEY_seed_idle_mode,
                 TR_KEY_start_date,
                 TR_KEY_tracker_stats,
                 TR_KEY_upload_limit,
                 TR_KEY_upload_limited,
+                TR_KEY_wanted,
             };
 
         // union of MainInfoKeys + MainStatKeys
@@ -634,7 +636,6 @@ using TorrentProperties = Session::TorrentProperties;
         // keys needed after renaming a torrent
         case TorrentProperties::Rename:
             return {
-                TR_KEY_file_stats,
                 TR_KEY_files,
                 TR_KEY_id,
                 TR_KEY_name,

@@ -258,7 +258,6 @@ The 'source' column here corresponds to the data structure there.
 | `eta_idle` | number | tr_stat
 | `file_count` | number | tr_info
 | `files`| array (see below)| n/a
-| `file_stats`| array (see below)| n/a
 | `group`| string| n/a
 | `hash_string`| string| tr_torrent_view
 | `have_unchecked`| number| tr_stat
@@ -332,14 +331,6 @@ The 'source' column here corresponds to the data structure there.
 | `end_piece` | number | tr_file_view
 
 Files are returned in the order they are laid out in the torrent. References to "file indices" throughout this specification should be interpreted as the position of the file within this ordering, with the first file bearing index 0.
-
-`file_stats`: a file's non-constant properties. An array of `tr_info.filecount` objects, in the same order as `files`, each containing:
-
-| Key | Value Type | transmission.h source
-|:--|:--|:--
-| `bytes_completed` | number | tr_file_view
-| `wanted` | boolean | tr_file_view
-| `priority` | number | tr_file_view
 
 `peers`: an array of objects, each containing:
 
@@ -1126,3 +1117,9 @@ Transmission 4.2.0 (`rpc_version_semver` 6.1.0, `rpc_version`: ?)
 | `torrent_get` | new arg `webseeds_ex`
 | `torrent_get` | **DEPRECATED** `webseeds`. Use `webseeds_ex` instead.
 | `session_get` | **DEPRECATED** `cache_size_mib`. The memory cache is being removed, making this setting moot. The setting will still be gettable and settable via RPC `session_get` and `session_set` until Transmission 5.0.0 to avoid client breakage, but it will be otherwise unused in libtransmission. Clients should stop using this key.
+
+Transmission 5.0.0 (`rpc_version_semver` 7.0.0)
+
+| Method | Description
+|:---|:---
+| `torrent_get` | :bomb: removed `file_stats` from JSON-RPC 2.0. Request `bytes_completed` (or `files`), `wanted`, and `priorities` instead. The legacy `torrent-get` keeps supporting `fileStats`.
