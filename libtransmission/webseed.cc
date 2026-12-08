@@ -373,7 +373,7 @@ void tr_webseed_task::use_fetched_blocks()
 
     auto const& tor = webseed_->tor;
 
-    for (;;)
+    while (loc_.byte < end_byte_)
     {
         auto const block_size = tor.block_size(loc_.block);
         if (std::size(content_) < block_size)

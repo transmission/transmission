@@ -63,6 +63,7 @@ public:
             tr_torrent_id_t id;
             bool is_done;
             bool is_running;
+            std::optional<tr_sha1_digest_t> upgrade_hash;
         };
 
         virtual ~Mediator() = default;
@@ -112,6 +113,7 @@ public:
     // https://wiki.theory.org/BitTorrentSpecification#Reserved_Bytes
     static auto constexpr LtepFlag = size_t{ 43U };
     static auto constexpr FextFlag = size_t{ 61U };
+    static auto constexpr V2Flag = size_t{ 59U };
     static auto constexpr DhtFlag = size_t{ 63U };
 
     // Next comes the 20 byte sha1 info_hash and the 20-byte peer_id

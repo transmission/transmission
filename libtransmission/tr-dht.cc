@@ -346,20 +346,28 @@ private:
         }
 
         auto const now = tr_time();
-        for (auto const id : mediator_.torrents_allowing_dht())
+        auto const announce = [&](tr_sha1_digest_t const& hash)
         {
-            auto& times = announce_times_[id];
+            auto& times = announce_times_[hash];
 
             if (auto& announce_after = times.ipv4_announce_after; announce_after < now)
             {
-                auto const announce_again_in_n_secs = announce_torrent(mediator_.torrent_info_hash(id), AF_INET, peer_port_);
+                auto const announce_again_in_n_secs = announce_torrent(hash, AF_INET, peer_port_);
                 announce_after = now + std::chrono::seconds{ announce_again_in_n_secs }.count();
             }
 
             if (auto& announce_after = times.ipv6_announce_after; announce_after < now)
             {
-                auto const announce_again_in_n_secs = announce_torrent(mediator_.torrent_info_hash(id), AF_INET6, peer_port_);
+                auto const announce_again_in_n_secs = announce_torrent(hash, AF_INET6, peer_port_);
                 announce_after = now + std::chrono::seconds{ announce_again_in_n_secs }.count();
+            }
+        };
+        for (auto const id : mediator_.torrents_allowing_dht())
+        {
+            announce(mediator_.torrent_info_hash(id));
+            if (auto const alternate = mediator_.alternate_torrent_info_hash(id))
+            {
+                announce(*alternate);
             }
         }
     }
@@ -633,7 +641,7 @@ private:
         time_t ipv6_announce_after = 0;
     };
 
-    std::map<tr_torrent_id_t, AnnounceInfo> announce_times_;
+    std::map<tr_sha1_digest_t, AnnounceInfo> announce_times_;
 };
 
 [[nodiscard]] std::unique_ptr<tr_dht> tr_dht::create(

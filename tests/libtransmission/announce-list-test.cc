@@ -401,6 +401,8 @@ TEST_F(AnnounceListTest, save)
     EXPECT_EQ(original_tm.file_count(), modified_tm.file_count());
     EXPECT_EQ(original_tm.date_created(), modified_tm.date_created());
     EXPECT_EQ(original_tm.piece_count(), modified_tm.piece_count());
+    EXPECT_EQ(original_tm.info_hash(), modified_tm.info_hash());
+    EXPECT_EQ(original_tm.info_hash2(), modified_tm.info_hash2());
 
     // test that the saved version has the updated announce list
     EXPECT_TRUE(

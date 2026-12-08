@@ -18,6 +18,7 @@
 #include <string>
 #include <thread>
 #include <utility> // std::move
+#include <vector>
 
 #include "libtransmission/torrent-metainfo.h"
 #include "libtransmission/types.h"
@@ -36,6 +37,12 @@ public:
         virtual void on_verify_queued() = 0;
         virtual void on_verify_started() = 0;
         virtual void on_piece_checked(tr_piece_index_t piece, bool has_piece) = 0;
+        virtual void on_hybrid_hash_mismatch()
+        {
+        }
+        virtual void on_v2_piece_layer(tr_piece_index_t /*first*/, std::vector<tr_sha256_digest_t> /*hashes*/)
+        {
+        }
         virtual void on_verify_done(bool aborted) = 0;
     };
 

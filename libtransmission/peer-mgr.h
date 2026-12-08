@@ -61,6 +61,7 @@ enum : uint8_t
 class tr_peer_info
 {
 public:
+    bool found_in_v2_swarm = false;
     tr_peer_info(
         tr_socket_address socket_address,
         uint8_t pex_flags,
@@ -708,7 +709,7 @@ void tr_peerMgrFree(tr_peerMgr* manager);
 
 void tr_peerMgrAddIncoming(tr_peerMgr* manager, std::shared_ptr<tr_peer_socket> socket);
 
-size_t tr_peerMgrAddPex(tr_torrent* tor, tr_peer_from from, tr_pex const* pex, size_t n_pex);
+size_t tr_peerMgrAddPex(tr_torrent* tor, tr_peer_from from, tr_pex const* pex, size_t n_pex, bool v2_swarm = false);
 
 // BEP 55: Record that a connected peer introduced the given endpoints via PEX.
 // The sender_socket_address is the relay's socket address (the peer who sent us the PEX message).
@@ -727,7 +728,8 @@ enum : uint8_t
     tr_torrent const* tor,
     uint8_t address_type,
     uint8_t peer_list_mode,
-    size_t max_peer_count);
+    size_t max_peer_count,
+    std::optional<bool> v2_swarm = {});
 
 void tr_peerMgrAddTorrent(tr_peerMgr* manager, struct tr_torrent* tor);
 
@@ -750,6 +752,6 @@ void tr_peerMgrHandleHolepunchRendezvous(tr_torrent* tor, tr_peerMsgs& sender, t
 // BEP 55: Initiate an outgoing uTP-only connection to an endpoint in response
 // to a received connect message. The normal handshake, socket, blocklist, and
 // peer-limit checks still apply.
-void tr_peerMgrConnectHolepunch(tr_torrent* tor, tr_socket_address const& endpoint);
+void tr_peerMgrConnectHolepunch(tr_torrent* tor, tr_socket_address const& endpoint, bool v2_swarm = false);
 
 /* @} */

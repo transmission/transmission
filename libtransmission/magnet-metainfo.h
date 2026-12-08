@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cstddef> // size_t
 #include <string>
 #include <string_view>
@@ -23,7 +24,7 @@ class tr_magnet_metainfo
 public:
     bool parseMagnet(std::string_view magnet_link, tr_error* error = nullptr);
 
-    [[nodiscard]] std::string magnet() const;
+    [[nodiscard]] std::string magnet(bool include_v2_hash = true) const;
 
     [[nodiscard]] constexpr auto const& info_hash() const noexcept
     {
@@ -65,6 +66,23 @@ public:
         return info_hash2_str_;
     }
 
+    [[nodiscard]] constexpr auto const& info_hash2() const noexcept
+    {
+        return info_hash2_;
+    }
+
+    [[nodiscard]] constexpr bool uses_v2_hash() const noexcept
+    {
+        return uses_v2_hash_;
+    }
+
+    [[nodiscard]] constexpr tr_sha1_digest_t v2_swarm_hash() const noexcept
+    {
+        auto hash = tr_sha1_digest_t{};
+        std::copy_n(info_hash2_.begin(), hash.size(), hash.begin());
+        return hash;
+    }
+
     void set_name(std::string_view name);
 
     void add_webseed(std::string_view webseed);
@@ -77,4 +95,5 @@ protected:
     tr_sha1_string info_hash_str_;
     tr_sha256_string info_hash2_str_;
     std::string name_;
+    bool uses_v2_hash_ = false;
 };

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <bitset>
 #include <cerrno>
 #include <cstddef>
@@ -95,6 +96,11 @@ auto constexpr FextAllowedFast = uint8_t{ 17 };
 // see also LtepMessageIds below
 auto constexpr Ltep = uint8_t{ 20 };
 
+// https://www.bittorrent.org/beps/bep_0052.html
+auto constexpr HashRequest = uint8_t{ 21 };
+auto constexpr Hashes = uint8_t{ 22 };
+auto constexpr HashReject = uint8_t{ 23 };
+
 [[nodiscard]] constexpr std::string_view debug_name(uint8_t type) noexcept
 {
     switch (type)
@@ -117,6 +123,12 @@ auto constexpr Ltep = uint8_t{ 20 };
         return "fext-suggest"sv;
     case Have:
         return "have"sv;
+    case HashRequest:
+        return "hash request"sv;
+    case Hashes:
+        return "hashes"sv;
+    case HashReject:
+        return "hash reject"sv;
     case Interested:
         return "interested"sv;
     case Ltep:
@@ -386,6 +398,16 @@ public:
         return io_->socket_address();
     }
 
+    [[nodiscard]] bool is_v2_swarm() const noexcept override
+    {
+        return tor_.metainfo().is_v2_swarm(io_->torrent_hash());
+    }
+
+    [[nodiscard]] bool can_exchange_payload() const noexcept
+    {
+        return !is_v2_swarm() || (tor_.has_metainfo() && !tor_.metainfo().needs_v2_hashes());
+    }
+
     [[nodiscard]] std::string display_name() const override
     {
         return socket_address().display_name();
@@ -458,7 +480,10 @@ public:
 
     void on_piece_completed(tr_piece_index_t piece) override
     {
-        protocol_send_have(piece);
+        if (can_exchange_payload())
+        {
+            protocol_send_have(piece);
+        }
 
         // since we have more pieces now, we might not be interested in this peer
         update_interest();
@@ -644,6 +669,8 @@ private:
     }
 
     void maybe_send_metadata_requests(time_t now) const;
+    void maybe_send_v2_hash_request(time_t now);
+    ReadResult process_v2_hash_message(uint8_t id, MessageReader& payload);
     [[nodiscard]] size_t add_next_metadata_piece();
     [[nodiscard]] size_t add_next_block(time_t now_sec, uint64_t now_msec);
 
@@ -762,6 +789,10 @@ private:
     std::array<std::vector<tr_pex>, NUM_TR_AF_INET_TYPES> pex_;
 
     std::queue<int64_t> peer_requested_metadata_pieces_;
+    std::optional<tr::bep52::HashRequest> pending_hash_request_;
+    time_t hash_request_sent_at_ = 0;
+    time_t hash_serving_at_ = 0;
+    size_t hash_serving_budget_ = 0;
 
     time_t client_sent_at_ = 0;
 
@@ -825,6 +856,15 @@ private:
 
     case BtPeerMsgs::Ltep:
         return len >= 2U;
+
+    case BtPeerMsgs::HashRequest:
+    case BtPeerMsgs::HashReject:
+        return len == 1U + tr::bep52::HashRequestSize;
+
+    case BtPeerMsgs::Hashes:
+        return len > 1U + tr::bep52::HashRequestSize &&
+            len <= 1U + tr::bep52::HashRequestSize + (tr::bep52::MaxHashesPerRequest + 32U) * sizeof(tr_sha256_digest_t) &&
+            (len - 1U - tr::bep52::HashRequestSize) % sizeof(tr_sha256_digest_t) == 0U;
 
     default: // unrecognized message
         return false;
@@ -940,7 +980,14 @@ void tr_peerMsgsImpl::protocol_send_bitfield()
 {
     bool const fext = io_->supports_fext();
 
-    if (fext && tor_.has_all())
+    if (!can_exchange_payload())
+    {
+        if (fext)
+        {
+            protocol_send_message(BtPeerMsgs::FextHaveNone);
+        }
+    }
+    else if (fext && tor_.has_all())
     {
         protocol_send_message(BtPeerMsgs::FextHaveAll);
     }
@@ -1044,7 +1091,7 @@ void tr_peerMsgsImpl::parse_ut_pex(MessageReader& payload)
 
         auto pex = tr_pex::from_compact_ipv4(std::data(*added), std::size(*added), added_f, added_f_len);
         pex.resize(std::min(MaxPexPeerCount, std::size(pex)));
-        tr_peerMgrAddPex(&tor_, TR_PEER_FROM_PEX, std::data(pex), std::size(pex));
+        tr_peerMgrAddPex(&tor_, TR_PEER_FROM_PEX, std::data(pex), std::size(pex), is_v2_swarm());
         tr_peerMgrRecordPexIntroducers(&tor_, io_->socket_address(), pex);
     }
 
@@ -1056,7 +1103,7 @@ void tr_peerMsgsImpl::parse_ut_pex(MessageReader& payload)
 
         auto pex = tr_pex::from_compact_ipv6(std::data(*added), std::size(*added), added_f, added_f_len);
         pex.resize(std::min(MaxPexPeerCount, std::size(pex)));
-        tr_peerMgrAddPex(&tor_, TR_PEER_FROM_PEX, std::data(pex), std::size(pex));
+        tr_peerMgrAddPex(&tor_, TR_PEER_FROM_PEX, std::data(pex), std::size(pex), is_v2_swarm());
         tr_peerMgrRecordPexIntroducers(&tor_, io_->socket_address(), pex);
     }
 }
@@ -1105,7 +1152,7 @@ void tr_peerMsgsImpl::parse_ut_holepunch(MessageReader& payload)
         logdbg(
             this,
             fmt::format("got ut_holepunch connect from {} -> {}", io_->display_name(), msg->socket_address.display_name()));
-        tr_peerMgrConnectHolepunch(&tor_, msg->socket_address);
+        tr_peerMgrConnectHolepunch(&tor_, msg->socket_address, is_v2_swarm());
         break;
 
     case bep55::MsgError:
@@ -1147,7 +1194,7 @@ void tr_peerMsgsImpl::send_ut_pex()
         auto const ip_type = static_cast<tr_address_type>(i);
 
         auto& old_pex = pex_[i];
-        auto new_pex = tr_peerMgrGetPeers(&tor_, ip_type, TR_PEERS_CONNECTED, MaxPexPeerCount);
+        auto new_pex = tr_peerMgrGetPeers(&tor_, ip_type, TR_PEERS_CONNECTED, MaxPexPeerCount, is_v2_swarm());
         auto added = std::vector<tr_pex>{};
         added.reserve(std::size(new_pex));
         std::ranges::set_difference(new_pex, old_pex, std::back_inserter(added));
@@ -1459,7 +1506,7 @@ void tr_peerMsgsImpl::parse_ltep_handshake(MessageReader& payload)
             auto pex = tr_pex{ peer_info->listen_socket_address(), peer_info->pex_flags() };
             auto const* const bytes = reinterpret_cast<std::byte const*>(std::data(*addr_compact));
             pex.socket_address.address_ = tr_address::from_compact_ipv4(bytes).first;
-            tr_peerMgrAddPex(&tor_, TR_PEER_FROM_LTEP, &pex, 1);
+            tr_peerMgrAddPex(&tor_, TR_PEER_FROM_LTEP, &pex, 1, is_v2_swarm());
         }
 
         if (auto const addr_compact = map->value_if<std::string_view>(TR_KEY_ipv6);
@@ -1468,7 +1515,7 @@ void tr_peerMsgsImpl::parse_ltep_handshake(MessageReader& payload)
             auto pex = tr_pex{ peer_info->listen_socket_address(), peer_info->pex_flags() };
             auto const* const bytes = reinterpret_cast<std::byte const*>(std::data(*addr_compact));
             pex.socket_address.address_ = tr_address::from_compact_ipv6(bytes).first;
-            tr_peerMgrAddPex(&tor_, TR_PEER_FROM_LTEP, &pex, 1);
+            tr_peerMgrAddPex(&tor_, TR_PEER_FROM_LTEP, &pex, 1, is_v2_swarm());
         }
     }
 
@@ -1814,6 +1861,11 @@ ReadResult tr_peerMsgsImpl::process_peer_message(uint8_t id, MessageReader& payl
         parse_ltep(payload);
         break;
 
+    case BtPeerMsgs::HashRequest:
+    case BtPeerMsgs::Hashes:
+    case BtPeerMsgs::HashReject:
+        return process_v2_hash_message(id, payload);
+
     default:
         logtrace(this, fmt::format("peer sent us an UNKNOWN: {:d}", static_cast<int>(id)));
         break;
@@ -1828,6 +1880,12 @@ ReadResult tr_peerMsgsImpl::read_piece_data(MessageReader& payload)
     auto const piece = payload.to_uint32();
     auto const offset = payload.to_uint32();
     auto const len = std::size(payload);
+
+    if (!can_exchange_payload() || piece >= tor_.piece_count() || offset >= tor_.piece_size(piece) || len == 0U ||
+        len > tor_.piece_size(piece) - offset)
+    {
+        return { ReadState::Err, len };
+    }
 
     auto const loc = tor_.piece_loc(piece, offset);
     auto const block = loc.block;
@@ -1996,6 +2054,11 @@ ReadResult tr_peerMsgsImpl::can_read_impl(tr_peerIo* io)
         }
 
         io->read_uint8(&message_type);
+        if (message_type >= BtPeerMsgs::HashRequest && message_type <= BtPeerMsgs::HashReject &&
+            !is_message_length_correct(tor_, message_type, *current_message_len))
+        {
+            return { ReadState::Err, {} };
+        }
         current_message_type = message_type;
     }
 
@@ -2068,6 +2131,7 @@ void tr_peerMsgsImpl::pulse()
     update_desired_request_count();
     maybe_send_block_requests();
     maybe_send_metadata_requests(now_sec);
+    maybe_send_v2_hash_request(now_sec);
     fill_output_buffer(now_sec, now_msec);
 }
 
@@ -2087,9 +2151,193 @@ void tr_peerMsgsImpl::maybe_send_metadata_requests(time_t now) const
     }
 }
 
+void tr_peerMsgsImpl::maybe_send_v2_hash_request(time_t now)
+{
+    if (!is_v2_swarm() || now < hash_request_sent_at_ + 10)
+    {
+        return;
+    }
+    if (auto const request = tor_.next_v2_hash_request())
+    {
+        pending_hash_request_ = request;
+        hash_request_sent_at_ = now;
+        protocol_send_message(
+            BtPeerMsgs::HashRequest,
+            request->root,
+            request->base,
+            request->index,
+            request->length,
+            request->proof_layers);
+    }
+}
+
+namespace
+{
+std::vector<tr_sha256_digest_t> get_v2_hashes(tr_torrent const& torrent, tr::bep52::HashRequest const& request, size_t& budget)
+{
+    auto const& meta = torrent.metainfo();
+    auto const file = meta.v2_file(request.root);
+    if (!file || meta.needs_v2_hashes() || budget == 0U || request.length < 2U || !std::has_single_bit(request.length) ||
+        request.length > tr::bep52::MaxHashesPerRequest || request.index % request.length != 0U)
+    {
+        return {};
+    }
+
+    auto constexpr BlockSize = tr_block_info::BlockSize;
+    auto const leaves_per_piece = meta.piece_size() / BlockSize;
+    auto const piece_base = static_cast<uint32_t>(std::countr_zero(leaves_per_piece));
+    if (request.base != 0U && request.base != piece_base)
+    {
+        return {};
+    }
+
+    auto const file_blocks = 1U + (file->size - 1U) / BlockSize;
+    auto const tree_width = std::bit_ceil(file_blocks);
+    auto const stride = uint64_t{ 1 } << request.base;
+    auto const tree_levels = std::bit_width(tree_width) - 1U;
+    if (tree_levels <= request.base || request.proof_layers >= tree_levels - request.base ||
+        uint64_t{ request.index } * stride >= file_blocks || (uint64_t{ request.index } + request.length) * stride > tree_width)
+    {
+        return {};
+    }
+
+    --budget; // Bound repeated requests for already-computed nodes as well as disk reads.
+    auto const pieces = meta.v2_piece_layer(*file);
+    auto const piece_pad = tr::bep52::padding_hash(leaves_per_piece);
+    auto const read_hash = [&](uint64_t first, uint64_t width) -> std::optional<tr_sha256_digest_t>
+    {
+        if (first >= file_blocks)
+        {
+            return tr::bep52::padding_hash(width);
+        }
+        if (first == 0U && width == tree_width)
+        {
+            return file->root;
+        }
+        if (width >= leaves_per_piece)
+        {
+            auto const start = static_cast<size_t>(first / leaves_per_piece);
+            auto const count = std::min<size_t>(width / leaves_per_piece, pieces.size() - start);
+            return tr::bep52::root(pieces.subspan(start, count), width / leaves_per_piece, piece_pad);
+        }
+
+        auto const count = std::min(width, file_blocks - first);
+        auto const piece = file->first_piece + static_cast<tr_piece_index_t>(first / leaves_per_piece);
+        if (!torrent.has_piece(piece) || count > budget)
+        {
+            return {};
+        }
+        budget -= count;
+        auto buf = std::array<uint8_t, BlockSize>{};
+        auto leaves = std::vector<tr_sha256_digest_t>{};
+        leaves.reserve(count);
+        auto& open_files = torrent.session->openFiles();
+        for (auto i = first; i < first + count; ++i)
+        {
+            auto const offset = i * BlockSize;
+            auto const bytes = std::span{ buf }.first(std::min<uint64_t>(BlockSize, file->size - offset));
+            auto const loc = torrent.piece_loc(piece, static_cast<uint32_t>(offset % torrent.piece_size()));
+            if (tr_ioRead(torrent, open_files, loc, bytes) != 0)
+            {
+                return {};
+            }
+            leaves.push_back(tr_sha256::digest(bytes));
+        }
+        return tr::bep52::root(leaves, width);
+    };
+
+    auto result = std::vector<tr_sha256_digest_t>{};
+    auto begin = uint64_t{ request.index } * stride;
+    for (uint32_t i = 0U; i < request.length; ++i)
+    {
+        auto const hash = read_hash(begin + i * stride, stride);
+        if (!hash)
+        {
+            return {};
+        }
+        result.push_back(*hash);
+    }
+
+    auto width = request.length * stride;
+    for (auto level = static_cast<uint32_t>(std::countr_zero(request.length)); level <= request.proof_layers; ++level)
+    {
+        auto const sibling = read_hash(begin ^ width, width);
+        if (!sibling)
+        {
+            return {};
+        }
+        result.push_back(*sibling);
+        begin &= ~width;
+        width *= 2U;
+    }
+    return result;
+}
+} // namespace
+
+ReadResult tr_peerMsgsImpl::process_v2_hash_message(uint8_t id, MessageReader& payload)
+{
+    if (!is_v2_swarm() || std::size(payload) < tr::bep52::HashRequestSize)
+    {
+        return { ReadState::Err, {} };
+    }
+    auto request = tr::bep52::HashRequest{};
+    payload.to_buf(request.root.data(), request.root.size());
+    request.base = payload.to_uint32();
+    request.index = payload.to_uint32();
+    request.length = payload.to_uint32();
+    request.proof_layers = payload.to_uint32();
+
+    if (id == BtPeerMsgs::HashRequest)
+    {
+        if (auto const now = tr_time(); now != hash_serving_at_)
+        {
+            hash_serving_at_ = now;
+            hash_serving_budget_ = 1024U;
+        }
+        auto const hashes = get_v2_hashes(tor_, request, hash_serving_budget_);
+        if (hashes.empty())
+        {
+            protocol_send_message(
+                BtPeerMsgs::HashReject,
+                request.root,
+                request.base,
+                request.index,
+                request.length,
+                request.proof_layers);
+        }
+        else
+        {
+            protocol_send_message(
+                BtPeerMsgs::Hashes,
+                request.root,
+                request.base,
+                request.index,
+                request.length,
+                request.proof_layers,
+                std::as_bytes(std::span{ hashes }));
+        }
+    }
+    else if (pending_hash_request_ == request)
+    {
+        pending_hash_request_.reset();
+        if (id == BtPeerMsgs::Hashes)
+        {
+            auto hashes = std::vector<tr_sha256_digest_t>(std::size(payload) / sizeof(tr_sha256_digest_t));
+            payload.to_buf(hashes.data(), std::size(payload));
+            if (!tor_.accept_v2_hashes(request, hashes) && tor_.next_v2_hash_request())
+            {
+                return { ReadState::Err, {} };
+            }
+            hash_request_sent_at_ = 0;
+            maybe_send_v2_hash_request(tr_time());
+        }
+    }
+    return { ReadState::Now, {} };
+}
+
 void tr_peerMsgsImpl::maybe_send_block_requests()
 {
-    if (!tor_.client_can_download() || !client_is_interested() || client_is_choked())
+    if (!can_exchange_payload() || !tor_.client_can_download() || !client_is_interested() || client_is_choked())
     {
         return;
     }
@@ -2213,7 +2461,7 @@ void tr_peerMsgsImpl::check_request_timeout(time_t const now)
     peer_requested_.pop_front();
 
     auto buf = std::array<uint8_t, tr_block_info::BlockSize>{};
-    auto ok = is_valid_request(req) && tor_.has_piece(req.index);
+    auto ok = can_exchange_payload() && is_valid_request(req) && tor_.has_piece(req.index);
 
     if (ok)
     {
@@ -2227,11 +2475,19 @@ void tr_peerMsgsImpl::check_request_timeout(time_t const now)
 
     if (ok)
     {
-        ok = tr_ioRead(
-                 tor_,
-                 session->openFiles(),
-                 tor_.piece_loc(req.index, req.offset),
-                 std::span{ std::data(buf), req.length }) == 0;
+        // Some v2 peers request the zero padding at the end of an aligned file.
+        // Read only the payload so a request cannot read from the next file.
+        auto const size = tor_.piece_size(req.index);
+        auto const actual = std::min(req.length, size - std::min(req.offset, size));
+        if (actual != 0U)
+        {
+            ok = tr_ioRead(
+                     tor_,
+                     session->openFiles(),
+                     tor_.piece_loc(req.index, req.offset),
+                     std::span{ std::data(buf), actual }) == 0;
+        }
+        std::fill_n(std::data(buf) + actual, req.length - actual, uint8_t{});
     }
 
     if (ok)
@@ -2263,7 +2519,9 @@ bool tr_peerMsgsImpl::is_valid_request(peer_request const& req) const
     {
         err = 2;
     }
-    else if (uint64_t{ req.offset } + req.length > tor_.piece_size(req.index))
+    else if (auto const wire_size = is_v2_swarm() ? tor_.piece_size() :
+                                                    tor_.piece_size(req.index) + tor_.metainfo().v1_padding(req.index);
+             uint64_t{ req.offset } + req.length > wire_size)
     {
         err = 3;
     }
@@ -2271,7 +2529,7 @@ bool tr_peerMsgsImpl::is_valid_request(peer_request const& req) const
     {
         err = 4;
     }
-    else if (tor_.piece_loc(req.index, req.offset, req.length).byte > tor_.total_size())
+    else if (!tor_.block_info().is_file_aligned() && tor_.piece_loc(req.index, req.offset, req.length).byte > tor_.total_size())
     {
         err = 5;
     }
@@ -2304,7 +2562,7 @@ bool tr_peerMsgsImpl::is_valid_request(peer_request const& req) const
         return false;
     }
 
-    if (!tor_.has_piece(req.index))
+    if (!can_exchange_payload() || !tor_.has_piece(req.index))
     {
         logtrace(this, "rejecting request for a piece we don't have.");
         return false;

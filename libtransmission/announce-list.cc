@@ -4,18 +4,19 @@
 // License text can be found in the licenses/ folder.
 
 #include <algorithm>
+#include <array>
 #include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include <small/map.hpp>
 
 #include "libtransmission/announce-list.h"
-#include "libtransmission/error.h"
-#include "libtransmission/file-utils.h"
 #include "libtransmission/quark.h"
 #include "libtransmission/string-utils.h"
+#include "libtransmission/torrent-metainfo.h"
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/tr-strbuf.h"
 #include "libtransmission/types.h"
@@ -272,38 +273,15 @@ void tr_announce_list::add_to_map(tr_variant::Map& setme) const
     }
 }
 
-bool tr_announce_list::save(std::string_view torrent_file, tr_error* error) const
+bool tr_announce_list::save(std::string_view torrent_file, tr_error* error, uint64_t* info_dict_offset) const
 {
-    // load the torrent file
-    auto serde = tr_variant_serde::benc();
-    auto ometainfo = serde.parse_file(torrent_file);
-    if (!ometainfo)
+    static constexpr auto Keys = std::array<tr_quark, 2>{ TR_KEY_announce, TR_KEY_announce_list };
+    auto const replace = [this](tr_variant::Map& map)
     {
-        if (error != nullptr)
-        {
-            *error = std::move(serde.error_);
-            serde.error_ = {};
-        }
-
-        return false;
-    }
-    auto& metainfo = *ometainfo;
-
-    // replace the trackers
-    if (auto* const metainfo_map = metainfo.get_if<tr_variant::Map>(); metainfo_map != nullptr)
-    {
-        add_to_map(*metainfo_map);
-    }
-
-    // confirm that it's good by parsing it back again
-    auto const contents = serde.to_string(metainfo);
-    if (!serde.parse(contents).has_value())
-    {
-        return false;
-    }
-
-    // save it
-    return tr_file_save(torrent_file, contents, error);
+        add_to_map(map);
+        return true;
+    };
+    return tr_torrent_metainfo::edit_file(torrent_file, Keys, replace, error, info_dict_offset).value_or(false);
 }
 
 bool tr_announce_list::parse(std::string_view text)

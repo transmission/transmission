@@ -46,6 +46,7 @@ class tr_swarm;
 struct tr_error;
 struct tr_torrent;
 struct tr_torrent_announcer;
+enum class tr_piece_check : uint8_t;
 
 // --- Package-visible
 
@@ -164,11 +165,15 @@ struct tr_torrent
         void on_verify_queued() override;
         void on_verify_started() override;
         void on_piece_checked(tr_piece_index_t piece, bool has_piece) override;
+        void on_hybrid_hash_mismatch() override;
+        void on_v2_piece_layer(tr_piece_index_t first, std::vector<tr_sha256_digest_t> hashes) override;
         void on_verify_done(bool aborted) override;
 
     private:
         tr_torrent* const tor_;
         std::optional<time_t> time_started_;
+        bool hybrid_hash_mismatch_ = false;
+        std::vector<std::pair<tr_piece_index_t, std::vector<tr_sha256_digest_t>>> v2_layers_;
     };
 
     // ---
@@ -634,6 +639,9 @@ struct tr_torrent
 
     [[nodiscard]] std::optional<int64_t> get_next_metadata_request(time_t now) noexcept;
 
+    [[nodiscard]] std::optional<tr::bep52::HashRequest> next_v2_hash_request() const;
+    bool accept_v2_hashes(tr::bep52::HashRequest const& request, std::span<tr_sha256_digest_t const> hashes);
+
     [[nodiscard]] double get_metadata_percent() const noexcept;
 
     ///
@@ -971,9 +979,19 @@ struct tr_torrent
 
     void stop_if_seed_limit_reached();
 
-    [[nodiscard]] constexpr auto obfuscated_hash_equals(tr_sha1_digest_t const& test) const noexcept
+    [[nodiscard]] constexpr std::optional<tr_sha1_digest_t> swarm_hash_from_obfuscated(
+        tr_sha1_digest_t const& test) const noexcept
     {
-        return obfuscated_hash_ == test;
+        if (obfuscated_hash_ == test)
+        {
+            return info_hash();
+        }
+        return alternate_obfuscated_hash_ == test ? metainfo_.alternate_swarm_hash() : std::nullopt;
+    }
+
+    [[nodiscard]] auto const& alternate_swarm_hash_string() const noexcept
+    {
+        return alternate_swarm_hash_string_;
     }
 
     // --- queue position
@@ -1186,7 +1204,8 @@ private:
         return checked_pieces_.test(piece);
     }
 
-    [[nodiscard]] bool check_piece(tr_piece_index_t piece) const;
+    [[nodiscard]] tr_piece_check check_piece(tr_piece_index_t piece) const;
+    void stop_for_hybrid_hash_mismatch();
 
     [[nodiscard]] constexpr std::optional<uint16_t> effective_idle_limit_minutes() const noexcept
     {
@@ -1333,6 +1352,8 @@ private:
     void recheck_completeness();
 
     [[nodiscard]] bool use_new_metainfo(tr_error* error);
+    void schedule_v2_hash_download_completion();
+    void finish_v2_hash_download();
 
     void update_file_path(tr_file_index_t file, std::optional<bool> has_file) const;
 
@@ -1368,6 +1389,12 @@ private:
      * and we're in the process of downloading the metainfo from
      * other peers */
     std::unique_ptr<tr_metadata_download> metadata_download_;
+    struct PendingV2Metainfo
+    {
+        tr_torrent_metainfo metainfo;
+        std::string info_dict;
+    };
+    std::unique_ptr<PendingV2Metainfo> pending_v2_metainfo_;
 
     tr_bandwidth bandwidth_;
 
@@ -1392,6 +1419,8 @@ private:
     tr_interned_string current_dir_;
 
     tr_sha1_digest_t obfuscated_hash_ = {};
+    std::optional<tr_sha1_digest_t> alternate_obfuscated_hash_;
+    tr_sha1_string alternate_swarm_hash_string_;
 
     mutable SimpleSmoothedSpeed eta_speed_;
 
