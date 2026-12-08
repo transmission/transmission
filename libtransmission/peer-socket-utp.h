@@ -35,7 +35,7 @@ public:
         struct_utp_context* ctx,
         tr::TimerMaker& timer_maker);
 
-    static void init(struct_utp_context* ctx);
+    static void init(struct_utp_context* ctx, bool ipv6_enabled);
 
 protected:
     explicit tr_peer_socket_utp(tr_socket_address const& socket_address);

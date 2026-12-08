@@ -174,7 +174,7 @@ void tr_utp_init(tr_session* session)
     utp_context_set_userdata(ctx, session);
     utp_set_callback(ctx, UTP_ON_ACCEPT, &utp_callback);
     utp_set_callback(ctx, UTP_SENDTO, &utp_callback);
-    tr_peer_socket_utp::init(ctx);
+    tr_peer_socket_utp::init(ctx, session->allows_ipv6());
 
 #ifdef TR_UTP_TRACE
     utp_set_callback(ctx, UTP_LOG, &utp_callback);

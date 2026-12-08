@@ -25,8 +25,9 @@ using namespace std::literals;
 class tr_port_forwarding_impl final : public tr_port_forwarding
 {
 public:
-    explicit tr_port_forwarding_impl(Mediator& mediator)
+    explicit tr_port_forwarding_impl(Mediator& mediator, bool allow_upnp)
         : mediator_{ mediator }
+        , allow_upnp_{ allow_upnp }
     {
     }
 
@@ -182,11 +183,6 @@ private:
             natpmp_ = std::make_unique<tr_natpmp>();
         }
 
-        if (upnp_ == nullptr)
-        {
-            upnp_ = tr_upnpInit();
-        }
-
         auto const old_state = state();
 
         auto const result = natpmp_->pulse(mediator_.local_peer_port(), is_enabled);
@@ -201,13 +197,20 @@ private:
                     fmt::arg("public_port", result.advertised_port.host())));
         }
 
-        upnp_state_ = tr_upnpPulse(
-            upnp_,
-            mediator_.advertised_peer_port(),
-            mediator_.local_peer_port(),
-            is_enabled,
-            do_check,
-            mediator_.incoming_peer_address().display_name());
+        if (allow_upnp_)
+        {
+            if (upnp_ == nullptr)
+            {
+                upnp_ = tr_upnpInit();
+            }
+            upnp_state_ = tr_upnpPulse(
+                upnp_,
+                mediator_.advertised_peer_port(),
+                mediator_.local_peer_port(),
+                is_enabled,
+                do_check,
+                mediator_.incoming_peer_address().display_name());
+        }
 
         if (auto const new_state = state(); new_state != old_state)
         {
@@ -220,6 +223,7 @@ private:
     }
 
     Mediator& mediator_;
+    bool const allow_upnp_;
 
     bool is_enabled_ = false;
     bool is_shutting_down_ = false;
@@ -234,7 +238,7 @@ private:
     std::unique_ptr<tr::Timer> timer_;
 };
 
-std::unique_ptr<tr_port_forwarding> tr_port_forwarding::create(Mediator& mediator)
+std::unique_ptr<tr_port_forwarding> tr_port_forwarding::create(Mediator& mediator, bool allow_upnp)
 {
-    return std::make_unique<tr_port_forwarding_impl>(mediator);
+    return std::make_unique<tr_port_forwarding_impl>(mediator, allow_upnp);
 }

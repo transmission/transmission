@@ -220,12 +220,12 @@ std::optional<ParsedAnnounce> parseAnnounceMsg(std::string_view announce)
 class tr_lpd_impl final : public tr_lpd
 {
 public:
-    tr_lpd_impl(Mediator& mediator, struct event_base* event_base)
+    tr_lpd_impl(Mediator& mediator, struct event_base* event_base, bool ipv6_enabled)
         : mediator_{ mediator }
         , announce_timer_{ mediator.timerMaker().create([this]() { announceUpkeep(); }) }
         , dos_timer_{ mediator.timerMaker().create([this]() { dosUpkeep(); }) }
     {
-        if (!init(event_base))
+        if (!init(event_base, ipv6_enabled))
         {
             return;
         }
@@ -260,9 +260,9 @@ public:
     }
 
 private:
-    bool init(struct event_base* event_base)
+    bool init(struct event_base* event_base, bool ipv6_enabled)
     {
-        ipp_t n_success = NUM_TR_AF_INET_TYPES;
+        ipp_t n_success = ipv6_enabled ? 2U : 1U;
         if (!initImpl<TR_AF_INET>(event_base))
         {
             auto const err = sockerrno;
@@ -277,7 +277,7 @@ private:
             --n_success;
         }
 
-        if (!initImpl<TR_AF_INET6>(event_base))
+        if (ipv6_enabled && !initImpl<TR_AF_INET6>(event_base))
         {
             auto const err = sockerrno;
             tr_net_close_socket(mcast_sockets_[TR_AF_INET6]);
@@ -683,7 +683,7 @@ private:
     static auto constexpr AnnounceScope = int{ TtlSameSubnet }; // the maximum scope for LPD datagrams
 };
 
-std::unique_ptr<tr_lpd> tr_lpd::create(Mediator& mediator, struct event_base* event_base)
+std::unique_ptr<tr_lpd> tr_lpd::create(Mediator& mediator, struct event_base* event_base, bool ipv6_enabled)
 {
-    return std::make_unique<tr_lpd_impl>(mediator, event_base);
+    return std::make_unique<tr_lpd_impl>(mediator, event_base, ipv6_enabled);
 }
