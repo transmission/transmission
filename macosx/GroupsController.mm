@@ -16,10 +16,10 @@ static CGFloat const kIconWidthSmall = 12.0;
 // crafted preferences plist smuggle in a function/custom-selector expression and trigger arbitrary Objective-C
 // message dispatch on evaluation. The functions below only ever build/accept the fixed AND/OR/NOT-of-comparisons
 // shape GroupRules.xib's rule editor produces, as a plain property-list schema - nothing else is stored or trusted.
-// remainingNodeBudget caps total nodes visited per tree, since depth/fan-out limits alone don't bound their product.
+// remainingNodeBudget is only a runaway guard, far above any real rule: an archive can reference one subpredicate many
+// times, so a tiny file could otherwise expand without bound within the depth limit.
 static NSUInteger const kAutoGroupRuleMaxDepth = 8;
-static NSUInteger const kAutoGroupRuleMaxChildren = 32;
-static NSUInteger const kAutoGroupRuleMaxTotalNodes = 256;
+static NSUInteger const kAutoGroupRuleMaxTotalNodes = 100000;
 
 static NSSet<NSString*>* allowedAutoGroupRuleKeyPaths(void)
 {
@@ -83,7 +83,7 @@ static NSDictionary* safeSchemaFromAutoGroupPredicate(NSPredicate* predicate, NS
     if ([predicate isKindOfClass:NSCompoundPredicate.class])
     {
         NSCompoundPredicate* compound = (NSCompoundPredicate*)predicate;
-        if (!autoGroupRuleCompoundTypeIsAllowed(compound.compoundPredicateType) || compound.subpredicates.count > kAutoGroupRuleMaxChildren)
+        if (!autoGroupRuleCompoundTypeIsAllowed(compound.compoundPredicateType))
         {
             return nil;
         }
@@ -159,7 +159,7 @@ static NSPredicate* autoGroupPredicateFromSafeSchema(NSDictionary* schema, NSUIn
     {
         NSNumber* compoundTypeNumber = schema[@"Compound"];
         NSArray* subSchemas = schema[@"Subpredicates"];
-        if (![compoundTypeNumber isKindOfClass:NSNumber.class] || ![subSchemas isKindOfClass:NSArray.class] || subSchemas.count > kAutoGroupRuleMaxChildren)
+        if (![compoundTypeNumber isKindOfClass:NSNumber.class] || ![subSchemas isKindOfClass:NSArray.class])
         {
             return nil;
         }
@@ -436,10 +436,9 @@ GroupsController* fGroupsInstance = nil;
         //catches the rule editor producing a shape saveGroups would otherwise silently drop later
         NSUInteger assertNodeBudget = kAutoGroupRuleMaxTotalNodes;
         (void)assertNodeBudget; //only used inside NSAssert, which compiles out in Release
-        NSAssert(
-            safeSchemaFromAutoGroupPredicate(predicate, 0, &assertNodeBudget) != nil,
-            @"Auto-assign rule predicate (%@) doesn't match the allowlisted schema and would be silently discarded on save",
-            predicate);
+        NSAssert(safeSchemaFromAutoGroupPredicate(predicate, 0, &assertNodeBudget) != nil,
+                 @"Auto-assign rule predicate (%@) doesn't match the allowlisted schema and would be silently discarded on save",
+                 predicate);
 
         dict[@"AutoGroupRules"] = predicate;
         [GroupsController.groups saveGroups];
@@ -653,6 +652,10 @@ GroupsController* fGroupsInstance = nil;
             if (schema)
             {
                 tempDict[@"AutoGroupRulesSchema"] = schema;
+            }
+            else
+            {
+                NSLog(@"Transmission: could not save the auto-assign rule for group %@ (too large or unsupported)", tempDict[@"Name"]);
             }
             [tempDict removeObjectForKey:@"AutoGroupRules"];
         }
