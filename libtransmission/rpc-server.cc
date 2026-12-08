@@ -53,13 +53,6 @@
 
 struct evbuffer;
 
-/* session_id is used to make cross-site request forgery attacks difficult.
- * Don't disable this feature unless you really know what you're doing!
- * https://en.wikipedia.org/wiki/Cross-site_request_forgery
- * https://shiflett.org/articles/cross-site-request-forgeries
- * http://www.webappsec.org/lists/websecurity/archive/2008-04/msg00037.html */
-#define REQUIRE_SESSION_ID
-
 #define MY_REALM "Transmission"
 
 using namespace std::literals;
@@ -480,11 +473,18 @@ bool isHostnameAllowed(tr_rpc_server const* server, evhttp_request* const req)
     return std::ranges::any_of(src, [&hostname_sz](auto const& str) { return tr_wildmat(hostname_sz, str.c_str()); });
 }
 
-bool test_session_id(tr_rpc_server const* server, evhttp_request* const req)
+bool test_session_id(tr_rpc_server const* server, evkeyvalq const* input_headers)
 {
-    auto const* const input_headers = evhttp_request_get_input_headers(req);
     char const* const session_id = evhttp_find_header(input_headers, std::data(TrRpcSessionIdHeader));
     return session_id != nullptr && server->session->sessionId() == session_id;
+}
+
+bool has_rpc_request_header(evkeyvalq const* input_headers)
+{
+    // Browsers require a CORS preflight before sending this header across origins.
+    // The RPC server never grants CORS access, including on OPTIONS requests.
+    auto const* const marker = evhttp_find_header(input_headers, std::data(TrRpcRequestHeader));
+    return marker != nullptr && marker == TrRpcRequestHeaderValue;
 }
 
 bool is_authorized(tr_rpc_server const* server, char const* auth_header)
@@ -631,8 +631,19 @@ void handle_request(struct evhttp_request* req, void* arg)
         // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage)
         send_simple_response(req, HTTP_NOTFOUND, uri.data());
     }
-#ifdef REQUIRE_SESSION_ID
-    else if (!test_session_id(server, req))
+    else if (has_rpc_request_header(input_headers))
+    {
+        if (auto const* const site = evhttp_find_header(input_headers, "Sec-Fetch-Site");
+            site != nullptr && site != "same-origin"sv && site != "none"sv)
+        {
+            send_simple_response(req, HttpErrorForbidden);
+            return;
+        }
+
+        evhttp_add_header(output_headers, std::data(TrRpcVersionHeader), std::data(TrRpcVersionSemver));
+        handle_rpc(req, server);
+    }
+    else if (!test_session_id(server, input_headers))
     {
         auto const session_id = std::string{ server->session->sessionId() };
         evhttp_add_header(output_headers, std::data(TrRpcSessionIdHeader), session_id.c_str());
@@ -654,7 +665,6 @@ void handle_request(struct evhttp_request* req, void* arg)
             session_id);
         send_simple_response(req, 409, body.c_str());
     }
-#endif
     else
     {
         handle_rpc(req, server);

@@ -102,6 +102,7 @@ private:
     tr::api_compat::Style network_style_ = tr::api_compat::default_style();
     tr_session* session_ = {};
     QByteArray session_id_;
+    QByteArray rpc_version_;
     QUrl url_;
     QNetworkAccessManager* const nam_;
     std::unordered_map<int64_t, QFutureInterface<RpcResponse>> local_requests_;
