@@ -30,6 +30,7 @@
 #include <libtransmission/transmission.h>
 #include <libtransmission/api-compat.h>
 #include <libtransmission/crypto-utils.h> // tr_base64_decode()
+#include <libtransmission/file.h> // tr_sys_path_exists()
 #include <libtransmission/log.h>
 #include <libtransmission/quark.h>
 #include <libtransmission/rpcimpl.h>
@@ -1745,14 +1746,26 @@ bool Application::Impl::add_wire_metainfo(std::string_view const metainfo)
         return core_->add_from_url(std::string{ metainfo });
     }
 
-    auto const contents = tr::interop::decode_metainfo_torrent(metainfo);
-    if (!contents)
+    auto const decoded = tr::interop::decode_metainfo(metainfo);
+    if (!decoded)
     {
         return false;
     }
 
     auto* const ctor = tr_ctorNew(core_->get_session());
-    if (!tr_ctorSetMetainfo(ctor, std::data(*contents), std::size(*contents), nullptr))
+
+    // A sender that named the file it read keeps that name here, so the add dialog can
+    // show it and the "same folder as the .torrent file" preference has a folder to use.
+    // The file may be gone by now, and older senders never named it: then the contents
+    // are all we have, exactly as before.
+    if (decoded->source && tr_sys_path_exists(*decoded->source) &&
+        tr_ctorSetMetainfoFromFile(ctor, decoded->source->c_str(), nullptr))
+    {
+        core_->add_ctor(ctor);
+        return true;
+    }
+
+    if (!tr_ctorSetMetainfo(ctor, std::data(decoded->contents), std::size(decoded->contents), nullptr))
     {
         tr_ctorFree(ctor);
         return false;

@@ -156,16 +156,26 @@ template<typename CallToken, typename CallPlain>
 [[nodiscard]] std::vector<std::string> encode_metainfo_args(std::vector<std::string> const& args);
 
 // Converts `arg` to a wire form.
-// Filenames and file:// URIs load the .torrent file and convert to base64.
+// Filenames and file:// URIs load the .torrent file and convert to base64, keeping
+// the path they were read from so the receiver can still name the file.
 // torrent URLs and magnet links are passed through as-is.
 // Returns empty when the argument is none of the above.
 [[nodiscard]] std::optional<std::string> encode_metainfo_arg(std::string_view arg);
 
+// What a wire form decodes to: the .torrent contents, and the path the sender read
+// them from when it knew one. `source` is empty for links and for senders that predate
+// the path-carrying form.
+struct decoded_metainfo
+{
+    std::string contents;
+    std::optional<std::string> source;
+};
+
 // Reads back the wire form encode_metainfo_arg() writes, so we decide what counts as a
 // torrent here rather than once per client.
-// Returns the .torrent contents `metainfo` carries, or nothing when it carries none:
-// it is a link, it is not base64, or what it decodes to is not a torrent.
+// Returns nothing when `metainfo` carries no torrent: it is a link, it is not base64,
+// or what it decodes to is not a torrent.
 // Ask is_metainfo_link() first. A link is the other form, not a malformed torrent.
-[[nodiscard]] std::optional<std::string> decode_metainfo_torrent(std::string_view metainfo);
+[[nodiscard]] std::optional<decoded_metainfo> decode_metainfo(std::string_view metainfo);
 
 } // namespace tr::interop
