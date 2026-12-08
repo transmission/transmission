@@ -31,6 +31,50 @@ namespace tr::test
 
 using TorrentMetainfoTest = SessionTest;
 
+TEST_F(TorrentMetainfoTest, v2FileLayoutAndPieceLayers)
+{
+    auto metainfo = tr_torrent_metainfo{};
+    auto contents = std::vector<char>{};
+    auto error = tr_error{};
+    ASSERT_TRUE(metainfo.parse_torrent_file(
+        LIBTRANSMISSION_TEST_ASSETS_DIR "/../../utils/assets/bittorrent-v2-test.torrent"sv,
+        &contents,
+        &error))
+        << error.message();
+    EXPECT_FALSE(metainfo.has_v1_metadata());
+    EXPECT_TRUE(metainfo.has_v2_metadata());
+    EXPECT_EQ(metainfo.piece_count(), 371U);
+    auto constexpr FullHash = "caf1e1c30e81cb361b9ee167c4aa64228a7fa4fa9f6105232b28ad099f3a302e"sv;
+    EXPECT_EQ(metainfo.info_hash_string(), FullHash.substr(0, 40));
+    EXPECT_EQ(metainfo.info_hash2_string(), FullHash);
+
+    auto const file_boundary = metainfo.file_size(0);
+    auto const& blocks = metainfo.block_info();
+    auto const last = blocks.byte_loc(file_boundary - 1U);
+    auto const next = blocks.byte_loc(file_boundary);
+    EXPECT_EQ(next.piece, last.piece + 1U);
+    EXPECT_EQ(next.block, last.block + 1U);
+    EXPECT_EQ(next.piece_offset, 0U);
+    EXPECT_EQ(next.block_offset, 0U);
+    EXPECT_EQ(blocks.block_last_loc(last.block), last);
+
+    auto magnet = tr_torrent_metainfo{};
+    ASSERT_TRUE(magnet.parseMagnet(metainfo.magnet()));
+    EXPECT_TRUE(magnet.uses_v2_hash());
+    EXPECT_EQ(metainfo.info_hash(), magnet.info_hash());
+    EXPECT_EQ(metainfo.info_hash2(), magnet.info_hash2());
+
+    auto const bytes = std::string_view{ contents.data(), contents.size() };
+    auto const layers = bytes.find("12:piece layersd32:"sv);
+    ASSERT_NE(layers, std::string_view::npos);
+    auto const first_hash = bytes.find(':', layers + "12:piece layersd32:"sv.size() + 32U);
+    ASSERT_NE(first_hash, std::string_view::npos);
+    ASSERT_LT(first_hash + 1U, contents.size());
+    contents[first_hash + 1U] ^= 1;
+    EXPECT_FALSE(metainfo.parse_benc(bytes, &error));
+    EXPECT_NE(error.message().find("pieces root"), std::string_view::npos);
+}
+
 TEST_F(TorrentMetainfoTest, magnetLink)
 {
     // background info @ http://wiki.theory.org/BitTorrent_Magnet-URI_Webseeding
@@ -264,6 +308,93 @@ TEST_F(TorrentMetainfoTest, pathKeyTest)
         auto const path = tr_pathbuf{ LIBTRANSMISSION_TEST_ASSETS_DIR, '/', name };
         EXPECT_FALSE(tm.parse_torrent_file(path));
     }
+}
+
+TEST_F(TorrentMetainfoTest, hybridLayoutExcludesPaddingFiles)
+{
+    auto contents = std::vector<char>{};
+    auto tm = tr_torrent_metainfo{};
+    auto error = tr_error{};
+    ASSERT_TRUE(tm.parse_torrent_file(
+        LIBTRANSMISSION_TEST_ASSETS_DIR "/../../utils/assets/bittorrent-v2-hybrid-test.torrent"sv,
+        &contents,
+        &error))
+        << error;
+    ASSERT_TRUE(tm.is_hybrid());
+    EXPECT_EQ(9U, tm.file_count());
+    EXPECT_EQ(1715U, tm.piece_count());
+    EXPECT_EQ(tm.v2_swarm_hash(), tm.alternate_swarm_hash());
+
+    auto padded_pieces = size_t{};
+    auto payload_size = uint64_t{};
+    for (tr_piece_index_t piece = 0; piece < tm.piece_count(); ++piece)
+    {
+        payload_size += tm.piece_size(piece);
+        padded_pieces += tm.v1_padding(piece) != 0U;
+    }
+    EXPECT_EQ(8U, padded_pieces);
+    EXPECT_EQ(payload_size, tm.total_size());
+
+    // Change just the v1 path or remove the declaration that allows a padding
+    // file to be skipped. Neither layout can share storage with the v2 tree.
+    auto const original = std::string{ contents.begin(), contents.end() };
+    for (auto const text : { "4:pathl10:readme.txt"sv, "4:attr1:p"sv })
+    {
+        auto changed = original;
+        auto const pos = changed.find(text);
+        ASSERT_NE(std::string::npos, pos);
+        changed[pos + text.size() - 1U] = 'x';
+        error = {};
+        EXPECT_FALSE(tm.parse_benc(changed, &error));
+        EXPECT_EQ("BitTorrent hybrid file layouts differ"sv, error.message());
+    }
+}
+
+TEST_F(TorrentMetainfoTest, hybridPieceLayersCanBeRestored)
+{
+    auto original = std::vector<char>{};
+    auto full = tr_torrent_metainfo{};
+    auto error = tr_error{};
+    ASSERT_TRUE(full.parse_torrent_file(
+        LIBTRANSMISSION_TEST_ASSETS_DIR "/../../utils/assets/bittorrent-v2-hybrid-test.torrent"sv,
+        &original,
+        &error))
+        << error;
+    auto const encoded = std::string_view{ original.data(), original.size() };
+    auto const layers_offset = encoded.find("12:piece layersd"sv);
+    ASSERT_NE(std::string_view::npos, layers_offset);
+
+    auto const filename = tr_pathbuf{ sandboxDir(), "/hybrid.torrent"sv };
+    auto partial_bytes = std::string{ encoded.substr(0U, layers_offset) };
+    partial_bytes += "8:url-list29:https://example.invalid/data/e"sv;
+    ASSERT_TRUE(tr_file_save(filename, partial_bytes, &error)) << error;
+    auto partial = tr_torrent_metainfo{};
+    ASSERT_TRUE(partial.parse_torrent_file(filename, nullptr, &error)) << error;
+    EXPECT_TRUE(partial.is_hybrid());
+    EXPECT_EQ(full.alternate_swarm_hash(), partial.alternate_swarm_hash());
+    ASSERT_TRUE(partial.needs_v2_hashes());
+    auto restored = partial;
+    while (auto const request = restored.next_v2_hash_request())
+    {
+        auto const file = full.v2_file(request->root);
+        ASSERT_TRUE(file);
+        auto const layer = full.v2_piece_layer(*file);
+        auto wrong = std::vector<tr_sha256_digest_t>{ layer.begin(), layer.end() };
+        wrong.front()[0] ^= std::byte{ 1 };
+        EXPECT_FALSE(restored.v2_piece_layer_matches(file->first_piece, wrong));
+        ASSERT_TRUE(restored.v2_piece_layer_matches(file->first_piece, layer));
+        restored.add_verified_v2_piece_layer(file->first_piece, layer);
+    }
+    ASSERT_FALSE(restored.needs_v2_hashes());
+    ASSERT_TRUE(partial.save_v2_piece_layers(filename, std::move(restored), &error)) << error;
+    EXPECT_FALSE(partial.needs_v2_hashes());
+    auto saved = tr_torrent_metainfo{};
+    ASSERT_TRUE(saved.parse_torrent_file(filename, nullptr, &error)) << error;
+    EXPECT_FALSE(saved.needs_v2_hashes());
+    EXPECT_EQ(full.info_hash(), saved.info_hash());
+    EXPECT_EQ(full.info_hash2(), saved.info_hash2());
+    ASSERT_EQ(1U, saved.webseed_count());
+    EXPECT_EQ("https://example.invalid/data/"sv, saved.webseed(0U));
 }
 
 TEST_F(TorrentMetainfoTest, utf8Test)

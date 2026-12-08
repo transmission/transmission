@@ -7,15 +7,20 @@
 
 #include <cstdint> // uint32_t, uint64_t
 #include <ctime>
+#include <functional>
+#include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "libtransmission/block-info.h"
+#include "libtransmission/bep52.h"
 #include "libtransmission/magnet-metainfo.h"
 #include "libtransmission/torrent-files.h"
 #include "libtransmission/tr-macros.h"
 #include "libtransmission/types.h"
+#include "libtransmission/variant.h"
 
 struct tr_error;
 
@@ -27,7 +32,13 @@ public:
         return std::empty(files_);
     }
 
-    bool parse_benc(std::string_view benc, tr_error* error = nullptr);
+    enum class Source : uint8_t
+    {
+        File,
+        MagnetInfo
+    };
+
+    bool parse_benc(std::string_view benc, tr_error* error = nullptr, Source source = Source::File);
 
     // Helper function wrapper around parseBenc().
     // If you're looping through several files, passing in a non-nullptr
@@ -136,6 +147,41 @@ public:
         return pieces_[piece];
     }
 
+    [[nodiscard]] auto const& piece_hash_v2(tr_piece_index_t piece) const
+    {
+        return pieces_v2_[piece];
+    }
+
+    [[nodiscard]] uint32_t piece_hash_width_v2(tr_piece_index_t piece) const
+    {
+        return piece_widths_v2_[piece];
+    }
+
+    struct V2File
+    {
+        tr_sha256_digest_t root;
+        tr_piece_index_t first_piece;
+        tr_piece_index_t piece_count;
+        uint64_t size;
+    };
+
+    [[nodiscard]] std::optional<V2File> v2_file(tr_sha256_digest_t const& root) const;
+    [[nodiscard]] std::span<tr_sha256_digest_t const> v2_piece_layer(V2File const& file) const;
+    [[nodiscard]] bool needs_v2_hashes() const noexcept
+    {
+        return !missing_pieces_v2_.empty();
+    }
+    [[nodiscard]] bool has_v2_piece_hash(tr_piece_index_t piece) const noexcept
+    {
+        return block_info_.is_file_aligned() && (!needs_v2_hashes() || !missing_pieces_v2_[piece]);
+    }
+    [[nodiscard]] std::optional<tr::bep52::HashRequest> next_v2_hash_request() const;
+    bool accept_v2_hashes(tr::bep52::HashRequest const& request, std::span<tr_sha256_digest_t const> hashes);
+    [[nodiscard]] bool v2_piece_layer_matches(tr_piece_index_t first, std::span<tr_sha256_digest_t const> hashes) const;
+    void add_verified_v2_piece_layer(tr_piece_index_t first, std::span<tr_sha256_digest_t const> hashes);
+    void append_bencoded_piece_layers(std::string& benc) const;
+    bool save_v2_piece_layers(std::string_view filename, tr_torrent_metainfo&& verified, tr_error* error);
+
     [[nodiscard]] constexpr bool has_v1_metadata() const noexcept
     {
         // need 'pieces' field and 'files' or 'length'
@@ -146,6 +192,44 @@ public:
     [[nodiscard]] constexpr bool has_v2_metadata() const noexcept
     {
         return is_v2_;
+    }
+
+    [[nodiscard]] constexpr bool is_hybrid() const noexcept
+    {
+        return block_info_.is_file_aligned() && has_v1_metadata();
+    }
+
+    [[nodiscard]] constexpr std::optional<tr_sha1_digest_t> alternate_swarm_hash() const noexcept
+    {
+        if (is_hybrid() || (info_dict_size_ == 0U && !uses_v2_hash() && !info_hash2_string().empty()))
+        {
+            return v2_swarm_hash();
+        }
+        return {};
+    }
+
+    [[nodiscard]] constexpr bool is_v2_swarm(tr_sha1_digest_t const& hash) const noexcept
+    {
+        return uses_v2_hash() || alternate_swarm_hash() == hash;
+    }
+
+    [[nodiscard]] std::string magnet() const
+    {
+        return tr_magnet_metainfo::magnet(!has_v1_metadata() || is_hybrid());
+    }
+
+    [[nodiscard]] constexpr uint32_t v1_padding(tr_piece_index_t piece) const noexcept
+    {
+        if (!is_hybrid())
+        {
+            return 0U;
+        }
+        return (piece + 1U == piece_count() ? last_v1_piece_size_ : piece_size()) - piece_size(piece);
+    }
+
+    [[nodiscard]] auto const& v1_file_indices() const noexcept
+    {
+        return v1_file_indices_;
     }
 
     [[nodiscard]] constexpr auto const& date_created() const noexcept
@@ -162,6 +246,22 @@ public:
     {
         return info_dict_offset_;
     }
+
+    // Edit selected top-level fields and preserve all other bencoded values byte-for-byte.
+    // Returns whether the file changed, or nullopt on error.
+    static std::optional<bool> edit_file(
+        std::string_view torrent_file,
+        std::span<tr_quark const> keys,
+        std::function<bool(tr_variant::Map&)> const& edit,
+        tr_error* error,
+        uint64_t* info_dict_offset = nullptr);
+
+    bool save_announce_list(std::string_view filename, tr_error* error)
+    {
+        return announce_list().save(filename, error, &info_dict_offset_);
+    }
+
+    bool save_magnet_metainfo(std::string_view filename, std::string benc, size_t info_offset, tr_error* error);
 
     // UTILS
 
@@ -220,6 +320,12 @@ private:
     tr_torrent_files files_;
 
     std::vector<tr_sha1_digest_t> pieces_;
+    std::vector<tr_sha256_digest_t> pieces_v2_;
+    std::vector<uint32_t> piece_widths_v2_;
+    std::vector<V2File> files_v2_;
+    std::vector<bool> missing_pieces_v2_;
+    std::vector<tr_file_index_t> v1_file_indices_;
+    uint32_t last_v1_piece_size_ = 0;
 
     std::string comment_;
     std::string creator_;
@@ -232,6 +338,9 @@ private:
     // See https://www.bittorrent.org/beps/bep_0009.html
     uint64_t info_dict_size_ = 0;
     uint64_t info_dict_offset_ = 0;
+    size_t piece_layers_offset_ = 0;
+
+    void store_v2_hashes(tr_sha256_digest_t const& root, uint32_t index, std::span<tr_sha256_digest_t const> hashes);
 
     bool has_magnet_info_hash_ = false;
     bool is_private_ = false;

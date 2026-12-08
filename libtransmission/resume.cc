@@ -624,6 +624,56 @@ tr_resume::fields_t load_progress(tr_variant::Map const& map, tr_torrent* tor, t
 
 // ---
 
+tr_quark hybrid_layout_key()
+{
+    static auto const Key = tr_quark_new("hybrid-file-aligned"sv);
+    return Key;
+}
+
+tr_quark hybrid_v2_pending_key()
+{
+    static auto const Key = tr_quark_new("hybrid-v2-pending"sv);
+    return Key;
+}
+
+void migrate_hybrid_layout(tr_variant::Map& map, tr_torrent_metainfo const& metainfo)
+{
+    if (!metainfo.is_hybrid())
+    {
+        return;
+    }
+    if (map.value_if<bool>(hybrid_layout_key()).value_or(false))
+    {
+        if (!metainfo.needs_v2_hashes() && map.value_if<bool>(hybrid_v2_pending_key()).value_or(false))
+        {
+            // The piece layer may have been saved just before a shutdown.
+            // Recheck data previously verified using the v1 hashes alone.
+            map.erase(TR_KEY_progress);
+        }
+        return;
+    }
+
+    // Old resume data used the v1 block layout and counted padding files in
+    // all per-file arrays. Recheck data and retain settings for payload files.
+    map.erase(TR_KEY_progress);
+    auto const& indices = metainfo.v1_file_indices();
+    for (auto const key : { TR_KEY_files, TR_KEY_priority, TR_KEY_dnd })
+    {
+        auto* const old = map.find_if<tr_variant::Vector>(key);
+        if (old == nullptr || indices.empty() || old->size() == indices.size() || old->size() <= indices.back())
+        {
+            continue;
+        }
+        auto files = tr_variant::Vector{};
+        files.reserve(indices.size());
+        for (auto const index : indices)
+        {
+            files.push_back(std::move((*old)[index]));
+        }
+        map.insert_or_assign(key, std::move(files));
+    }
+}
+
 tr_resume::fields_t load_from_file(tr_torrent* tor, tr_torrent::ResumeHelper& helper, tr_resume::fields_t fields_to_load)
 {
     TR_ASSERT(tr_isTorrent(tor));
@@ -646,12 +696,13 @@ tr_resume::fields_t load_from_file(tr_torrent* tor, tr_torrent::ResumeHelper& he
     }
 
     tr::api_compat::convert_incoming_data(*otop);
-    auto const* const p_map = otop->get_if<tr_variant::Map>();
+    auto* const p_map = otop->get_if<tr_variant::Map>();
     if (p_map == nullptr)
     {
         tr_logAddDebugTor(tor, fmt::format("Resume file '{}' does not contain a benc dict", filename));
         return {};
     }
+    migrate_hybrid_layout(*p_map, tor->metainfo());
     auto const& map = *p_map;
 
     tr_logAddDebugTor(tor, fmt::format("Read resume file '{}'", filename));
@@ -980,6 +1031,14 @@ void save(tr_torrent* const tor, tr_torrent::ResumeHelper const& helper)
 
     if (tor->has_metainfo())
     {
+        if (tor->metainfo().is_hybrid())
+        {
+            map.try_emplace(hybrid_layout_key(), true);
+            if (tor->metainfo().needs_v2_hashes())
+            {
+                map.try_emplace(hybrid_v2_pending_key(), true);
+            }
+        }
         save_file_priorities(map, tor);
         save_dnd(map, tor);
         save_progress(map, helper);

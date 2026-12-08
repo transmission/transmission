@@ -151,8 +151,11 @@ All torrents are used if the `ids` parameter is omitted.
 `ids` should be one of the following:
 
 1. an integer referring to a torrent id
-2. a list of torrent id numbers, SHA1 hash strings, or both
+2. a torrent hash string or a list of torrent IDs and hash strings
 3. a string, `recently_active`, for recently-active torrents
+
+Hash strings can be 40-character hexadecimal identifiers or full
+64-character hexadecimal BitTorrent v2 info hashes.
 
 Note that integer torrent ids are not stable across Transmission daemon
 restarts. Use torrent hashes if you need stable ids.

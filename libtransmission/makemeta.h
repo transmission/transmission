@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <cstddef> // std::byte
 #include <cstdint>
 #include <future>
@@ -24,7 +25,13 @@
 class tr_metainfo_builder
 {
 public:
-    explicit tr_metainfo_builder(std::string_view single_file_or_parent_directory);
+    enum class Format : uint8_t
+    {
+        V1,
+        V2
+    };
+
+    explicit tr_metainfo_builder(std::string_view single_file_or_parent_directory, Format format = Format::V1);
 
     ~tr_metainfo_builder() = default;
 
@@ -52,13 +59,13 @@ public:
 
     // Returns the status of a `makeChecksums()` call:
     // The current piece being tested and the total number of pieces in the torrent.
-    [[nodiscard]] constexpr std::pair<tr_piece_index_t, tr_piece_index_t> checksum_status() const noexcept
+    [[nodiscard]] std::pair<tr_piece_index_t, tr_piece_index_t> checksum_status() const noexcept
     {
-        return std::make_pair(checksum_piece_, block_info_.piece_count());
+        return std::make_pair(checksum_piece_.load(), block_info_.piece_count());
     }
 
     // Tell the `makeChecksums()` worker thread to cleanly exit ASAP.
-    constexpr void cancel_checksums() noexcept
+    void cancel_checksums() noexcept
     {
         cancel_ = true;
     }
@@ -87,7 +94,7 @@ public:
         comment_ = comment;
     }
 
-    bool set_piece_size(uint32_t piece_size) noexcept;
+    bool set_piece_size(uint32_t piece_size);
 
     constexpr void set_private(bool is_private) noexcept
     {
@@ -190,20 +197,29 @@ public:
 
 private:
     bool blocking_make_checksums(tr_error* error = nullptr);
+    bool make_v2_checksums(tr_error* error);
+
+    struct V2File
+    {
+        tr_sha256_digest_t root{};
+        std::vector<tr_sha256_digest_t> piece_layer;
+    };
 
     std::string top_;
+    Format const format_;
     tr_torrent_files files_;
     tr_announce_list announce_;
     tr_block_info block_info_;
     std::vector<std::byte> piece_hashes_;
+    std::vector<V2File> files_v2_;
     std::vector<std::string> webseeds_;
 
     std::string comment_;
     std::string source_;
 
-    tr_piece_index_t checksum_piece_ = 0;
+    std::atomic<tr_piece_index_t> checksum_piece_ = 0;
 
     bool is_private_ = false;
     bool anonymize_ = false;
-    bool cancel_ = false;
+    std::atomic<bool> cancel_ = false;
 };

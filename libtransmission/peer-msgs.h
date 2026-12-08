@@ -45,6 +45,8 @@ public:
 
     ~tr_peerMsgs() override;
 
+    [[nodiscard]] virtual bool is_v2_swarm() const noexcept = 0;
+
     tr_peerMsgs(tr_peerMsgs const&) = delete;
     tr_peerMsgs(tr_peerMsgs&&) = delete;
     tr_peerMsgs& operator=(tr_peerMsgs const&) = delete;

@@ -13,6 +13,7 @@
 
 #include <fmt/format.h>
 
+#include "libtransmission/bep52.h"
 #include "libtransmission/block-info.h" // tr_block_info
 #include "libtransmission/crypto-utils.h"
 #include "libtransmission/error.h"
@@ -239,6 +240,7 @@ std::optional<tr_sha1_digest_t> recalculate_hash(tr_torrent const& tor, tr_piece
     }
 
     TR_ASSERT(tor.piece_size(piece) == n_bytes_checked);
+    tr::bep52::add_v1_padding(sha, tor.metainfo().v1_padding(piece));
     return sha.finish();
 }
 
@@ -308,8 +310,40 @@ tr_error_code_t tr_ioWrite(
     return error.code();
 }
 
-bool tr_ioTestPiece(tr_torrent const& tor, tr_piece_index_t const piece)
+tr_piece_check tr_ioTestPiece(tr_torrent const& tor, tr_piece_index_t const piece)
 {
+    auto const& metainfo = tor.metainfo();
+    if (metainfo.has_v2_piece_hash(piece))
+    {
+        auto hasher = tr::bep52::PieceHasher{};
+        auto sha1 = tr_sha1{};
+        auto buffer = std::array<uint8_t, tr_block_info::BlockSize>{};
+        auto& files = tor.session->openFiles();
+        for (auto [block, end] = tor.block_span_for_piece(piece); block < end; ++block)
+        {
+            auto const bytes = std::span{ buffer }.first(tor.block_size(block));
+            if (tr_ioRead(tor, files, tor.block_loc(block), bytes) != 0)
+            {
+                return tr_piece_check::Invalid;
+            }
+            hasher.add(std::as_bytes(bytes));
+            if (metainfo.is_hybrid())
+            {
+                sha1.add(bytes.data(), bytes.size());
+            }
+        }
+        auto const v2_matches = hasher.matches(metainfo.piece_hash_width_v2(piece), metainfo.piece_hash_v2(piece));
+        if (metainfo.is_hybrid())
+        {
+            tr::bep52::add_v1_padding(sha1, metainfo.v1_padding(piece));
+            if ((sha1.finish() == metainfo.piece_hash(piece)) != v2_matches)
+            {
+                return tr_piece_check::HybridHashMismatch;
+            }
+        }
+        return v2_matches ? tr_piece_check::Valid : tr_piece_check::Invalid;
+    }
+
     auto const hash = recalculate_hash(tor, piece);
-    return hash && *hash == tor.piece_hash(piece);
+    return hash && *hash == tor.piece_hash(piece) ? tr_piece_check::Valid : tr_piece_check::Invalid;
 }

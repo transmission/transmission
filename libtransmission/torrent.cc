@@ -141,7 +141,7 @@ tr_torrent* tr_torrentFindFromMetainfo(tr_session* session, tr_torrent_metainfo 
         return nullptr;
     }
 
-    return session->torrents().get(metainfo->info_hash());
+    return session->torrents().get(*metainfo);
 }
 
 tr_torrent* tr_torrentFindFromMagnetLink(tr_session* session, std::string_view const magnet_link)
@@ -813,6 +813,11 @@ void tr_torrentFreeInSessionThread(tr_torrent* tor)
 // Sniff out newly-added seeds so that they can skip the verify step
 bool tr_torrent::is_new_torrent_a_seed()
 {
+    // Verify both hash formats before advertising pieces on either swarm.
+    if (metainfo_.is_hybrid())
+    {
+        return false;
+    }
     if (!has_metainfo())
     {
         return false;
@@ -854,11 +859,25 @@ void tr_torrent::on_metainfo_updated()
 {
     completion_ = tr_completion{ this, &block_info() };
     obfuscated_hash_ = tr_sha1::digest("req2"sv, info_hash());
+    if (auto const alternate = metainfo_.alternate_swarm_hash())
+    {
+        alternate_obfuscated_hash_ = tr_sha1::digest("req2"sv, *alternate);
+        alternate_swarm_hash_string_ = tr_sha1_to_string(*alternate);
+    }
+    else
+    {
+        alternate_obfuscated_hash_.reset();
+        alternate_swarm_hash_string_ = {};
+    }
     fpm_ = tr_file_piece_map{ metainfo_ };
     file_mtimes_.resize(file_count());
     file_priorities_ = tr_file_priorities{ &fpm_ };
     files_wanted_ = tr_files_wanted{ &fpm_ };
     checked_pieces_ = tr_bitfield{ size_t(piece_count()) };
+    if (metainfo_.is_hybrid() && metainfo_.needs_v2_hashes())
+    {
+        pending_v2_metainfo_ = std::make_unique<PendingV2Metainfo>(metainfo_, std::string{});
+    }
 }
 
 void tr_torrent::on_metainfo_completed()
@@ -1018,9 +1037,15 @@ void tr_torrent::init(tr_ctor const& ctor)
 
     torrent_announcer = session->announcer_->addTorrent(this, &tr_torrent::on_tracker_response);
 
-    if (auto const has_metainfo = this->has_metainfo(); is_new_torrent && has_metainfo)
+    if (auto const has_metainfo = this->has_metainfo(); has_metainfo && is_new_torrent)
     {
         on_metainfo_completed();
+    }
+    else if (
+        has_metainfo && metainfo_.is_hybrid() &&
+        ((loaded & tr_resume::Progress) == 0 || (metainfo_.needs_v2_hashes() && has_all())))
+    {
+        tr_torrentVerify(this);
     }
     else if (start_when_stable_)
     {
@@ -1042,8 +1067,24 @@ void tr_torrent::init(tr_ctor const& ctor)
 void tr_torrent::set_metainfo(tr_torrent_metainfo tm)
 {
     TR_ASSERT(!has_metainfo());
+    if (tm.info_hash() != info_hash())
+    {
+        auto const new_resume = tm.resume_file(session->resumeDir());
+        if (!tr_sys_path_exists(new_resume))
+        {
+            tr_sys_path_rename(resume_file(), new_resume);
+        }
+    }
+    auto& torrents = session->torrents();
+    auto const old_alternate = metainfo_.alternate_swarm_hash();
+    torrents.remove_swarm_hashes(this);
     metainfo_ = std::move(tm);
     on_metainfo_updated();
+    torrents.add_swarm_hashes(this);
+    if (metainfo_.alternate_swarm_hash() != old_alternate)
+    {
+        lpdAnnounceAt = 0;
+    }
 
     got_metainfo_(this);
     session->onMetadataCompleted(id());
@@ -1068,7 +1109,7 @@ tr_torrent* tr_torrentNew(tr_ctor* ctor, tr_torrent** setme_duplicate_of)
     }
 
     // is it a duplicate?
-    if (auto* const duplicate_of = session->torrents().get(metainfo.info_hash()); duplicate_of != nullptr)
+    if (auto* const duplicate_of = session->torrents().get(metainfo); duplicate_of != nullptr)
     {
         if (setme_duplicate_of != nullptr)
         {
@@ -1715,6 +1756,16 @@ void tr_torrent::VerifyMediator::on_piece_checked(tr_piece_index_t const piece, 
         1.0F);
 }
 
+void tr_torrent::VerifyMediator::on_hybrid_hash_mismatch()
+{
+    hybrid_hash_mismatch_ = true;
+}
+
+void tr_torrent::VerifyMediator::on_v2_piece_layer(tr_piece_index_t first, std::vector<tr_sha256_digest_t> hashes)
+{
+    v2_layers_.emplace_back(first, std::move(hashes));
+}
+
 // (usually called from tr_verify_worker's thread)
 void tr_torrent::VerifyMediator::on_verify_done(bool const aborted)
 {
@@ -1738,7 +1789,7 @@ void tr_torrent::VerifyMediator::on_verify_done(bool const aborted)
         tor_->session->run_in_session_thread(
             // Do not capture the torrent pointer directly, or else we will crash if program
             // execution reaches this point while the session thread is about to free this torrent.
-            [tor_id = tor_->id(), session = tor_->session]()
+            [tor_id = tor_->id(), session = tor_->session, mismatch = hybrid_hash_mismatch_, layers = std::move(v2_layers_)]()
             {
                 auto* const tor = session->torrents().get(tor_id);
                 if (tor == nullptr || tor->is_deleting_)
@@ -1746,9 +1797,24 @@ void tr_torrent::VerifyMediator::on_verify_done(bool const aborted)
                     return;
                 }
 
-                for (tr_file_index_t file = 0, n_files = tor->file_count(); file < n_files; ++file)
+                if (mismatch)
                 {
-                    tor->update_file_path(file, {});
+                    tor->stop_for_hybrid_hash_mismatch();
+                }
+                else
+                {
+                    for (tr_file_index_t file = 0, n_files = tor->file_count(); file < n_files; ++file)
+                    {
+                        tor->update_file_path(file, {});
+                    }
+                    if (auto* const pending = tor->pending_v2_metainfo_.get(); pending != nullptr)
+                    {
+                        for (auto const& [first, hashes] : layers)
+                        {
+                            pending->metainfo.add_verified_v2_piece_layer(first, hashes);
+                        }
+                        tor->schedule_v2_hash_download_completion();
+                    }
                 }
 
                 tor->recheck_completeness();
@@ -1856,7 +1922,9 @@ void tr_torrent::recheck_completeness()
         bool const recent_change = bytes_downloaded_.during_this_session() != 0U;
         bool const was_running = is_running();
 
-        if (new_completeness != TR_LEECH && was_running && session->shouldFullyVerifyCompleteTorrents())
+        auto const can_learn_v2_layers = new_completeness == TR_SEED && metainfo_.needs_v2_hashes();
+        if (new_completeness != TR_LEECH && was_running &&
+            (session->shouldFullyVerifyCompleteTorrents() || can_learn_v2_layers))
         {
             tr_torrentVerify(this);
             return;
@@ -2029,11 +2097,32 @@ void tr_torrent::set_file_priorities(tr_file_index_t const* files, tr_file_index
 
 // ---
 
-bool tr_torrent::check_piece(tr_piece_index_t const piece) const
+tr_piece_check tr_torrent::check_piece(tr_piece_index_t const piece) const
 {
-    auto const pass = tr_ioTestPiece(*this, piece);
-    tr_logAddTraceTor(this, fmt::format("[LAZY] tr_torrent.checkPiece tested piece {}, pass=={}", piece, pass));
-    return pass;
+    auto const result = tr_ioTestPiece(*this, piece);
+    tr_logAddTraceTor(
+        this,
+        fmt::format("[LAZY] tr_torrent.checkPiece tested piece {}, pass=={}", piece, result == tr_piece_check::Valid));
+    return result;
+}
+
+void tr_torrent::stop_for_hybrid_hash_mismatch()
+{
+    error().set_local_error(_("The BitTorrent v1 and v2 piece hashes are inconsistent."));
+    start_when_stable_ = false;
+    set_dirty();
+    if (is_running())
+    {
+        // The peer that's handling the current message must survive until it returns.
+        session->queue_session_thread(
+            [s = session, torrent_id = id()]()
+            {
+                if (auto* const tor = s->torrents().get(torrent_id))
+                {
+                    tr_torrentStop(tor);
+                }
+            });
+    }
 }
 
 // ---
@@ -2050,7 +2139,7 @@ bool tr_torrent::set_announce_list(tr_announce_list announce_list)
 
     auto& tgt = metainfo_.announce_list();
 
-    tgt = std::move(announce_list);
+    std::swap(tgt, announce_list);
 
     // save the changes
     auto save_error = tr_error{};
@@ -2058,7 +2147,7 @@ bool tr_torrent::set_announce_list(tr_announce_list announce_list)
     if (has_metainfo())
     {
         filename = torrent_file();
-        tgt.save(filename, &save_error);
+        metainfo_.save_announce_list(filename, &save_error);
     }
     else
     {
@@ -2066,10 +2155,9 @@ bool tr_torrent::set_announce_list(tr_announce_list announce_list)
         tr_file_save(filename, magnet(), &save_error);
     }
 
-    on_announce_list_changed();
-
     if (save_error.has_value())
     {
+        tgt = std::move(announce_list);
         error().set_local_error(
             fmt::format(
                 fmt::runtime(_("Couldn't save '{path}': {error} ({error_code})")),
@@ -2079,6 +2167,7 @@ bool tr_torrent::set_announce_list(tr_announce_list announce_list)
         return false;
     }
 
+    on_announce_list_changed();
     return true;
 }
 
@@ -2107,11 +2196,11 @@ void tr_torrent::on_tracker_response(tr_tracker_event const* event)
     {
     case tr_tracker_event::Type::Peers:
         tr_logAddTraceTor(this, fmt::format("Got {} peers from tracker", std::size(event->pex)));
-        tr_peerMgrAddPex(this, TR_PEER_FROM_TRACKER, std::data(event->pex), std::size(event->pex));
+        tr_peerMgrAddPex(this, TR_PEER_FROM_TRACKER, std::data(event->pex), std::size(event->pex), event->v2_swarm);
         break;
 
     case tr_tracker_event::Type::Counts:
-        if (is_private() && (event->leechers == 0 || event->downloaders == 0))
+        if (is_private() && !metainfo_.alternate_swarm_hash() && (event->leechers == 0 || event->downloaders == 0))
         {
             swarm_is_all_upload_only_(this);
         }
@@ -2263,7 +2352,14 @@ void tr_torrent::on_block_received(tr_block_index_t const block)
             continue;
         }
 
-        if (check_piece(piece))
+        auto const result = check_piece(piece);
+        if (result == tr_piece_check::HybridHashMismatch)
+        {
+            set_has_piece(piece, false);
+            stop_for_hybrid_hash_mismatch();
+            return;
+        }
+        if (result == tr_piece_check::Valid)
         {
             on_piece_completed(piece);
         }
@@ -2587,7 +2683,12 @@ void tr_torrent::mark_changed()
         return true;
     }
 
-    bool const checked = check_piece(piece);
+    auto const result = check_piece(piece);
+    if (result == tr_piece_check::HybridHashMismatch)
+    {
+        stop_for_hybrid_hash_mismatch();
+    }
+    auto const checked = result == tr_piece_check::Valid;
     mark_changed();
     set_dirty();
 

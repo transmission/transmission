@@ -242,10 +242,16 @@ tr_sha1_digest_t tr_session::DhtMediator::torrent_info_hash(tr_torrent_id_t id) 
 
 void tr_session::DhtMediator::add_pex(tr_sha1_digest_t const& info_hash, tr_pex const* pex, size_t n_pex)
 {
-    if (auto* const tor = session_.torrents().get(info_hash); tor != nullptr)
+    if (auto* const tor = session_.torrents().get_by_swarm(info_hash); tor != nullptr)
     {
-        tr_peerMgrAddPex(tor, TR_PEER_FROM_DHT, pex, n_pex);
+        tr_peerMgrAddPex(tor, TR_PEER_FROM_DHT, pex, n_pex, tor->metainfo().is_v2_swarm(info_hash));
     }
+}
+
+std::optional<tr_sha1_digest_t> tr_session::DhtMediator::alternate_torrent_info_hash(tr_torrent_id_t id) const
+{
+    auto const* const tor = session_.torrents().get(id);
+    return tor != nullptr ? tor->metainfo().alternate_swarm_hash() : std::nullopt;
 }
 
 // ---
@@ -266,7 +272,7 @@ bool tr_session::LpdMediator::onPeerFound(std::string_view info_hash_str, tr_add
         return false;
     }
 
-    tr_torrent* const tor = session_.torrents_.get(*digest);
+    tr_torrent* const tor = session_.torrents_.get_by_swarm(*digest);
     if (!tr_isTorrent(tor) || !tor->allows_lpd())
     {
         return false;
@@ -275,7 +281,7 @@ bool tr_session::LpdMediator::onPeerFound(std::string_view info_hash_str, tr_add
     // we found a suitable peer, add it to the torrent
     auto const socket_address = tr_socket_address{ address, port };
     auto const pex = tr_pex{ socket_address };
-    tr_peerMgrAddPex(tor, TR_PEER_FROM_LPD, &pex, 1U);
+    tr_peerMgrAddPex(tor, TR_PEER_FROM_LPD, &pex, 1U, tor->metainfo().is_v2_swarm(*digest));
     tr_logAddDebugTor(tor, fmt::format("Found a local peer from LPD ({:s})", socket_address.display_name()));
     return true;
 }
@@ -292,6 +298,11 @@ std::vector<tr_lpd::Mediator::TorrentInfo> tr_session::LpdMediator::torrents() c
         info.allows_lpd = tor->allows_lpd();
         info.announce_after = tor->lpdAnnounceAt;
         ret.emplace_back(info);
+        if (!tor->alternate_swarm_hash_string().empty())
+        {
+            info.info_hash_str = tor->alternate_swarm_hash_string();
+            ret.emplace_back(info);
+        }
     }
     return ret;
 }
@@ -300,7 +311,7 @@ void tr_session::LpdMediator::setNextAnnounceTime(std::string_view info_hash_str
 {
     if (auto digest = tr_sha1_from_string(info_hash_str); digest)
     {
-        if (tr_torrent* const tor = session_.torrents_.get(*digest); tr_isTorrent(tor))
+        if (tr_torrent* const tor = session_.torrents_.get_by_swarm(*digest); tr_isTorrent(tor))
         {
             tor->lpdAnnounceAt = announce_after;
         }

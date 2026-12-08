@@ -289,23 +289,31 @@ ReadState tr_handshake::read_handshake(tr_peerIo* peer_io)
     auto hash = tr_sha1_digest_t{};
     peer_io->read_bytes(std::data(hash), std::size(hash));
 
-    if (auto const& info = mediator_->torrent(hash); !info || !info->is_running)
+    auto const info = mediator_->torrent(hash);
+    if (!info || !info->is_running)
     {
         tr_logAddTraceHand(this, "peer is trying to connect to us for a torrent we aren't running.");
         return done(false);
     }
 
-    if (is_incoming() && peer_io->torrent_hash() == tr_sha1_digest_t{}) // incoming plain handshake
+    auto const offered = peer_io->torrent_hash();
+    if (is_incoming())
     {
-        peer_io->set_torrent_hash(hash);
-    }
-    else // outgoing, or incoming MSE handshake
-    {
-        if (peer_io->torrent_hash() != hash)
+        if (offered != tr_sha1_digest_t{} && offered != hash)
         {
-            tr_logAddTraceHand(this, "peer returned the wrong hash. wtf?");
             return done(false);
         }
+        peer_io->set_torrent_hash(flags.test(V2Flag) ? info->upgrade_hash.value_or(hash) : hash);
+    }
+    else if (offered != hash)
+    {
+        auto const offered_torrent = mediator_->torrent(offered);
+        if (!offered_torrent || offered_torrent->upgrade_hash != hash || offered_torrent->id != info->id)
+        {
+            tr_logAddTraceHand(this, "peer returned the wrong hash");
+            return done(false);
+        }
+        peer_io->set_torrent_hash(hash);
     }
 
     // If it's an incoming message, we need to send a response handshake
@@ -716,6 +724,10 @@ bool tr_handshake::build_handshake_message(tr_peerIo* io, tr::BufferWriter<std::
     auto flags = tr_bitfield{ HandshakeFlagsBits };
     flags.set(LtepFlag);
     flags.set(FextFlag);
+    if (info->upgrade_hash)
+    {
+        flags.set(V2Flag);
+    }
     if (mediator_->allows_dht())
     {
         flags.set(DhtFlag);

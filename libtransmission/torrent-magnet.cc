@@ -75,7 +75,7 @@ tr_metadata_download::tr_metadata_download(std::string_view log_name, int64_t co
 
 void tr_torrent::maybe_start_metadata_transfer(int64_t const size) noexcept
 {
-    if (has_metainfo() || metadata_download_)
+    if (has_metainfo() || metadata_download_ || pending_v2_metainfo_)
     {
         return;
     }
@@ -134,7 +134,7 @@ void tr_torrent::maybe_start_metadata_transfer(int64_t const size) noexcept
 bool tr_torrent::use_metainfo_from_file(tr_torrent_metainfo const* metainfo, char const* filename_in, tr_error* error)
 {
     // add .torrent file
-    if (!tr_sys_path_copy(filename_in, torrent_file(), error))
+    if (!tr_sys_path_copy(filename_in, metainfo->torrent_file(session->torrentDir()), error))
     {
         return false;
     }
@@ -143,9 +143,9 @@ bool tr_torrent::use_metainfo_from_file(tr_torrent_metainfo const* metainfo, cha
     tr_sys_path_remove(magnet_file());
 
     // tor should keep this metainfo
-    set_metainfo(*metainfo);
-
     metadata_download_.reset();
+    pending_v2_metainfo_.reset();
+    set_metainfo(*metainfo);
 
     return true;
 }
@@ -193,6 +193,7 @@ namespace set_metadata_piece_helpers
         {
             webseed_vec.emplace_back(tm.webseed(i));
         }
+        top.try_emplace(TR_KEY_url_list, std::move(webseed_vec));
     }
 
     return top;
@@ -230,6 +231,23 @@ namespace set_metadata_piece_helpers
 } // namespace set_metadata_piece_helpers
 } // namespace
 
+bool tr_torrent_metainfo::save_magnet_metainfo(std::string_view filename, std::string benc, size_t info_offset, tr_error* error)
+{
+    TR_ASSERT(info_offset + info_dict_size() <= benc.size());
+    if (has_v2_metadata() && !needs_v2_hashes())
+    {
+        auto layers = std::string{};
+        append_bencoded_piece_layers(layers);
+        benc.insert(info_offset + info_dict_size(), layers);
+    }
+    if (!tr_file_save(filename, benc, error))
+    {
+        return false;
+    }
+    info_dict_offset_ = info_offset;
+    return true;
+}
+
 [[nodiscard]] bool tr_torrent::use_new_metainfo(tr_error* error)
 {
     using namespace set_metadata_piece_helpers;
@@ -239,18 +257,30 @@ namespace set_metadata_piece_helpers
 
     // test the info_dict checksum
     auto const& metadata = m->get_metadata();
-    if (tr_sha1::digest(metadata) != info_hash())
+    auto const use_v2 = metainfo().uses_v2_hash();
+    auto const also_v2 = use_v2 || metainfo().alternate_swarm_hash().has_value();
+    if ((!use_v2 && tr_sha1::digest(metadata) != info_hash()) ||
+        (also_v2 && tr_sha256::digest(metadata) != metainfo().info_hash2()))
     {
         return false;
     }
 
     // checksum passed; now make a torrent file around `metadata`
-    auto const [benc, offset] = build_metainfo(metainfo(), { std::data(metadata), std::size(metadata) });
+    auto [benc, offset] = build_metainfo(metainfo(), { std::data(metadata), std::size(metadata) });
 
     // does this synthetic torrent file parse?
     auto metainfo = tr_torrent_metainfo{};
-    if (!metainfo.parse_benc(benc, error))
+    if (!metainfo.parse_benc(benc, error, tr_torrent_metainfo::Source::MagnetInfo) ||
+        (also_v2 && !metainfo.block_info().is_file_aligned()) || (!use_v2 && !metainfo.has_v1_metadata()))
     {
+        return false;
+    }
+    if (auto const* other = session->torrents().get(metainfo.info_hash()); other != nullptr && other != this)
+    {
+        if (error != nullptr)
+        {
+            error->set(EEXIST, "torrent already exists under its v1 hash");
+        }
         return false;
     }
 
@@ -266,10 +296,16 @@ namespace set_metadata_piece_helpers
         return false;
     }
 
-    TR_ASSERT(metainfo.info_hash() == info_hash());
+    auto const info = std::string_view{ std::data(metadata), std::size(metadata) };
+    if (metainfo.needs_v2_hashes() && !metainfo.has_v1_metadata())
+    {
+        pending_v2_metainfo_ = std::make_unique<PendingV2Metainfo>(std::move(metainfo), std::string{ info });
+        return true;
+    }
 
     // save it
-    if (!tr_file_save(torrent_file(), benc, error))
+    auto const path = metainfo.torrent_file(session->torrentDir());
+    if (!metainfo.save_magnet_metainfo(path, std::move(benc), offset, error))
     {
         return false;
     }
@@ -278,9 +314,103 @@ namespace set_metadata_piece_helpers
     tr_sys_path_remove(magnet_file());
 
     // tor should keep this metainfo
-    set_metainfo(metainfo);
+    set_metainfo(std::move(metainfo));
 
     return true;
+}
+
+std::optional<tr::bep52::HashRequest> tr_torrent::next_v2_hash_request() const
+{
+    return pending_v2_metainfo_ ? pending_v2_metainfo_->metainfo.next_v2_hash_request() : std::nullopt;
+}
+
+bool tr_torrent::accept_v2_hashes(tr::bep52::HashRequest const& request, std::span<tr_sha256_digest_t const> hashes)
+{
+    if (!pending_v2_metainfo_ || !pending_v2_metainfo_->metainfo.accept_v2_hashes(request, hashes))
+    {
+        return false;
+    }
+    schedule_v2_hash_download_completion();
+    return true;
+}
+
+void tr_torrent::schedule_v2_hash_download_completion()
+{
+    if (pending_v2_metainfo_ && !pending_v2_metainfo_->metainfo.needs_v2_hashes())
+    {
+        session->queue_session_thread(
+            [s = session, id = id()]
+            {
+                auto* tor = s->torrents().get(id);
+                if (tor != nullptr && !tor->is_deleting_)
+                {
+                    tor->finish_v2_hash_download();
+                }
+            });
+    }
+}
+
+void tr_torrent::finish_v2_hash_download()
+{
+    if (!pending_v2_metainfo_ || pending_v2_metainfo_->metainfo.needs_v2_hashes())
+    {
+        return;
+    }
+
+    auto error = tr_error{};
+    auto& verified = pending_v2_metainfo_->metainfo;
+    if (has_metainfo())
+    {
+        // Stop advertising while pieces previously checked with v1 alone are
+        // verified against both formats. Preserve file settings and the torrent ID.
+        session->verify_remove(this);
+        auto const must_verify = !is_running() || !has_none();
+        set_dirty();
+        if (must_verify && is_running())
+        {
+            stop_now();
+        }
+        else
+        {
+            save_resume_file();
+        }
+        if (!metainfo_.save_v2_piece_layers(torrent_file(), std::move(verified), &error))
+        {
+            tr_logAddWarnTor(this, std::string{ error.message() });
+            if (start_when_stable_)
+            {
+                start(false, {});
+            }
+            return;
+        }
+        pending_v2_metainfo_.reset();
+        if (must_verify)
+        {
+            checked_pieces_.set_has_none();
+            completion_.set_blocks(tr_bitfield{ block_count() });
+            set_dirty();
+            tr_torrentVerify(this);
+        }
+        return;
+    }
+
+    auto const path = verified.torrent_file(session->torrentDir());
+    if (auto const* other = session->torrents().get(verified.info_hash()); other != nullptr && other != this)
+    {
+        pending_v2_metainfo_.reset();
+        return;
+    }
+    auto [benc, offset] = set_metadata_piece_helpers::build_metainfo(metainfo(), pending_v2_metainfo_->info_dict);
+    if (!verified.save_magnet_metainfo(path, std::move(benc), offset, &error))
+    {
+        tr_logAddWarnTor(this, std::string{ error.message() });
+        pending_v2_metainfo_.reset();
+        return;
+    }
+    tr_sys_path_remove(magnet_file());
+    verified.announce_list() = metainfo().announce_list();
+    auto pending = std::move(pending_v2_metainfo_);
+    set_metainfo(std::move(pending->metainfo));
 }
 
 void tr_torrent::on_have_all_metainfo()

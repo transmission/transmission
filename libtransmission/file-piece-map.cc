@@ -85,7 +85,7 @@ void tr_file_piece_map::reset(tr_torrent_metainfo const& tm)
     {
         file_sizes[i] = tm.file_size(i);
     }
-    reset({ tm.total_size(), tm.piece_size() }, std::data(file_sizes), std::size(file_sizes));
+    reset(tm.block_info(), std::data(file_sizes), std::size(file_sizes));
 }
 
 namespace

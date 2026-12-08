@@ -168,9 +168,16 @@ std::optional<tr_sha256_digest_t> parseHash2(std::string_view sv)
 
 // ---
 
-std::string tr_magnet_metainfo::magnet() const
+std::string tr_magnet_metainfo::magnet(bool include_v2_hash) const
 {
-    auto buf = tr_urlbuf{ "magnet:?xt=urn:btih:"sv, info_hash_string() };
+    auto buf = uses_v2_hash() ? tr_urlbuf{ "magnet:?xt=urn:btmh:1220"sv, info_hash2_string() } :
+                                tr_urlbuf{ "magnet:?xt=urn:btih:"sv, info_hash_string() };
+
+    if (include_v2_hash && !uses_v2_hash() && !info_hash2_string().empty())
+    {
+        buf += "&xt=urn:btmh:1220"sv;
+        buf += info_hash2_string();
+    }
 
     if (!std::empty(name_))
     {
@@ -222,6 +229,10 @@ bool tr_magnet_metainfo::parseMagnet(std::string_view magnet_link, tr_error* err
     {
         return parseMagnet(fmt::format("magnet:?xt=urn:btih:{:s}", tr_sha1_to_string(*hash)));
     }
+    if (auto const hash = parseHash2(magnet_link); hash)
+    {
+        return parseMagnet(fmt::format("magnet:?xt=urn:btmh:1220{:s}", tr_sha256_to_string(*hash)), error);
+    }
 
     auto const parsed = tr_urlParse(magnet_link);
     if (!parsed || parsed->scheme != "magnet"sv)
@@ -235,6 +246,7 @@ bool tr_magnet_metainfo::parseMagnet(std::string_view magnet_link, tr_error* err
     }
 
     bool got_hash = false;
+    bool got_hash2 = false;
     for (auto const& [key, value] : parsed->query_entries())
     {
         if (key == "dn"sv)
@@ -271,10 +283,20 @@ bool tr_magnet_metainfo::parseMagnet(std::string_view magnet_link, tr_error* err
             if (auto const hash = parseHash2(value.substr(std::size(ValPrefix2))); hash)
             {
                 this->info_hash2_ = *hash;
+                got_hash2 = true;
             }
         }
     }
 
+    uses_v2_hash_ = !got_hash && got_hash2;
+    if (uses_v2_hash_)
+    {
+        std::copy_n(info_hash2_.begin(), info_hash_.size(), info_hash_.begin());
+    }
+    if (got_hash2)
+    {
+        info_hash2_str_ = tr_sha256_to_string(info_hash2_);
+    }
     info_hash_str_ = tr_sha1_to_string(this->info_hash());
 
     if (std::empty(name()))
@@ -282,5 +304,5 @@ bool tr_magnet_metainfo::parseMagnet(std::string_view magnet_link, tr_error* err
         this->set_name(info_hash_str_);
     }
 
-    return got_hash;
+    return got_hash || got_hash2;
 }

@@ -3,6 +3,7 @@
 // or any future license endorsed by Mnemosyne LLC.
 // License text can be found in the licenses/ folder.
 
+#include <algorithm>
 #include <cstddef> // size_t
 #include <cstdint> // int64_t
 #include <future>
@@ -119,7 +120,7 @@ namespace
     return tor;
 }
 
-// Hands `metadata` to `tor` as its one piece, then waits for the session thread to deal with it.
+// Hands `metadata` to `tor` in wire-sized pieces and waits for the session thread to process them.
 void deliverMetadata(tr_session* const session, tr_torrent* const tor, std::string_view const metadata)
 {
     auto done = std::promise<void>{};
@@ -127,7 +128,13 @@ void deliverMetadata(tr_session* const session, tr_torrent* const tor, std::stri
         [&]()
         {
             tor->maybe_start_metadata_transfer(static_cast<int64_t>(std::size(metadata)));
-            tor->set_metadata_piece(0, std::data(metadata), std::size(metadata));
+            auto piece = int64_t{};
+            for (auto rest = metadata; !rest.empty();)
+            {
+                auto const length = std::min<size_t>(rest.size(), MetadataPieceSize);
+                tor->set_metadata_piece(piece++, rest.data(), length);
+                rest.remove_prefix(length);
+            }
 
             // runs after the work that set_metadata_piece() queued
             session->queue_session_thread([&done]() { done.set_value(); });
@@ -156,6 +163,81 @@ TEST_F(TorrentMagnetTest, infoDictThatIsNotCanonicalKeepsItsHash)
     EXPECT_TRUE(tor->has_metainfo());
     EXPECT_EQ(info_hash, tor->info_hash());
     EXPECT_EQ(fmt::format("d8:announce28:https://example.com/announce4:info{}e", InfoDict), readFile(tor->torrent_file()));
+}
+
+TEST_F(TorrentMagnetTest, btihHybridJoinsV2AfterMetadata)
+{
+    auto contents = std::vector<char>{};
+    auto full = tr_torrent_metainfo{};
+    auto error = tr_error{};
+    ASSERT_TRUE(full.parse_torrent_file(
+        LIBTRANSMISSION_TEST_ASSETS_DIR "/../../utils/assets/bittorrent-v2-hybrid-test.torrent"sv,
+        &contents,
+        &error))
+        << error;
+    auto* const ctor = tr_ctorNew(session_);
+    auto const url = fmt::format("magnet:?xt=urn:btih:{}", full.info_hash_string().sv());
+    EXPECT_TRUE(ctor->set_metainfo_from_magnet_link(url));
+    auto* const tor = addPausedTorrent(ctor);
+    ASSERT_NE(nullptr, tor);
+    EXPECT_FALSE(tor->metainfo().alternate_swarm_hash());
+
+    auto const raw = std::string_view{ contents.data(), contents.size() };
+    deliverMetadata(session_, tor, raw.substr(full.info_dict_offset(), full.info_dict_size()));
+
+    ASSERT_TRUE(tor->has_metainfo());
+    EXPECT_EQ(full.info_hash(), tor->info_hash());
+    EXPECT_EQ(full.info_hash2(), tor->metainfo().info_hash2());
+    EXPECT_EQ(tor, session_->torrents().get_by_swarm(full.v2_swarm_hash()));
+    EXPECT_TRUE(tor->metainfo().needs_v2_hashes());
+    EXPECT_TRUE(tor->next_v2_hash_request());
+
+    auto stored = tr_torrent_metainfo{};
+    ASSERT_TRUE(stored.parse_torrent_file(tor->torrent_file(), nullptr, &error)) << error;
+    EXPECT_EQ(full.alternate_swarm_hash(), stored.alternate_swarm_hash());
+    EXPECT_TRUE(stored.needs_v2_hashes());
+}
+
+TEST_F(TorrentMagnetTest, dualHashMagnetCanUseV1WhileFetchingLayers)
+{
+    auto contents = std::vector<char>{};
+    auto full = tr_torrent_metainfo{};
+    ASSERT_TRUE(full.parse_torrent_file(
+        LIBTRANSMISSION_TEST_ASSETS_DIR "/../../utils/assets/bittorrent-v2-hybrid-test.torrent"sv,
+        &contents));
+    auto* const ctor = tr_ctorNew(session_);
+    EXPECT_TRUE(ctor->set_metainfo_from_magnet_link(full.magnet()));
+    auto* const tor = addPausedTorrent(ctor);
+    ASSERT_NE(nullptr, tor);
+
+    auto const bytes = std::string_view{ contents.data(), contents.size() };
+    deliverMetadata(session_, tor, bytes.substr(full.info_dict_offset(), full.info_dict_size()));
+    ASSERT_TRUE(tor->has_metainfo());
+    EXPECT_TRUE(tor->metainfo().is_hybrid());
+    EXPECT_TRUE(tor->next_v2_hash_request());
+}
+
+TEST_F(TorrentMagnetTest, servesOriginalV2InfoBeforeAndAfterTrackerEdit)
+{
+    auto constexpr Info =
+        "d13:creation datei1e9:file treed1:ad0:d6:lengthi1e11:pieces root32:"
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaeee12:meta versioni2e4:name1:a12:piece lengthi16384ee"sv;
+    auto* const ctor = tr_ctorNew(session_);
+    EXPECT_TRUE(ctor->set_metainfo_from_magnet_link(tr_sha256_to_string(tr_sha256::digest(Info)).sv()));
+    auto* const tor = addPausedTorrent(ctor);
+    ASSERT_NE(nullptr, tor);
+    deliverMetadata(session_, tor, Info);
+
+    auto const expect_info = [&]()
+    {
+        auto const data = tor->get_metadata_piece(0);
+        ASSERT_TRUE(data);
+        EXPECT_EQ(Info, (std::string_view{ reinterpret_cast<char const*>(data->data()), data->size() }));
+    };
+    ASSERT_TRUE(tor->has_metainfo());
+    expect_info();
+    ASSERT_TRUE(tor->set_announce_list("https://example.invalid/announce"sv));
+    expect_info();
 }
 
 TEST_F(TorrentMagnetTest, sourceIsSavedAfterTheInfoDict)
