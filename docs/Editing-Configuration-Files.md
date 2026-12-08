@@ -116,6 +116,7 @@ Here is a sample of the three basic types: respectively Boolean, Number and Stri
 #### Peers
  * **bind_address_ipv4:** String (default = "") Where to listen for peer connections. When no valid IPv4 address is provided, Transmission will bind to "0.0.0.0".
  * **bind_address_ipv6:** String (default = "") Where to listen for peer connections. When no valid IPv6 address is provided, Transmission will try to bind to your default global IPv6 address. If that didn't work, then Transmission will bind to "::".
+ * **ipv6_enabled:** Boolean (default = true). Set to false to use only IPv4 for Internet connections and peer listening. This setting takes effect when Transmission starts. For RPC, use an IPv4 address or a Unix socket when IPv6 is disabled. Automatic port forwarding uses NAT-PMP only in this mode, since UPnP routers can advertise IPv6 control URLs.
  * **peer_congestion_algorithm:** String. This is documented on https://www.pps.jussieu.fr/~jch/software/bittorrent/tcp-congestion-control.html.
  * **peer_limit_global:** Number (default = 200)
  * **peer_limit_per_torrent:** Number (default = 50)

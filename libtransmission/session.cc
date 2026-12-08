@@ -455,6 +455,11 @@ tr_address tr_session::bind_address(tr_address_type type) const noexcept
 
     if (type == TR_AF_INET6)
     {
+        if (!allows_ipv6())
+        {
+            return tr_address::any(type);
+        }
+
         // if user provided an address, use it.
         // otherwise, if we can determine which one to use via global_source_address(ipv6) magic, use it.
         // otherwise, use any_ipv6 (::).
@@ -605,7 +610,8 @@ tr_session* tr_sessionInit(std::string_view const config_dir, bool message_queue
     }
 
     // initialize the bare skeleton of the session object
-    auto* const session = new tr_session{ config_dir, tr_variant::make_map() };
+    auto const ipv6_enabled = tr_session::Settings{ settings }.ipv6_enabled;
+    auto* const session = new tr_session{ config_dir, tr_variant::make_map(), ipv6_enabled };
     bandwidthGroupRead(session, config_dir);
 
     // run initImpl() in the libtransmission thread
@@ -791,6 +797,8 @@ void tr_session::setSettings(tr_session::Settings&& settings_in, bool force)
 {
     auto const lock = unique_lock();
 
+    // This setting is applied before the networking components are created.
+    settings_in.ipv6_enabled = allows_ipv6();
     std::swap(settings_, settings_in);
     auto const& new_settings = settings_;
     auto const& old_settings = settings_in;
@@ -846,7 +854,8 @@ void tr_session::setSettings(tr_session::Settings&& settings_in, bool force)
             addr_changed = true;
         }
 
-        if (auto const& val = new_settings.bind_address_ipv6; force || port_changed || val != old_settings.bind_address_ipv6)
+        if (auto const& val = new_settings.bind_address_ipv6;
+            allows_ipv6() && (force || port_changed || val != old_settings.bind_address_ipv6))
         {
             auto const addr = bind_address(TR_AF_INET6);
             bound_ipv6_.emplace(event_base(), addr, local_peer_port_, &tr_session::onIncomingPeerConnection, this);
@@ -881,7 +890,7 @@ void tr_session::setSettings(tr_session::Settings&& settings_in, bool force)
     {
         if (val)
         {
-            lpd_ = tr_lpd::create(lpd_mediator_, event_base());
+            lpd_ = tr_lpd::create(lpd_mediator_, event_base(), allows_ipv6());
         }
         else
         {
@@ -2178,7 +2187,7 @@ auto makeConfigDirLock(std::string_view config_dir)
 }
 } // namespace
 
-tr_session::tr_session(std::string_view config_dir, tr_variant const& settings_dict)
+tr_session::tr_session(std::string_view config_dir, tr_variant const& settings_dict, bool ipv6_enabled)
     : config_dir_{ config_dir }
     , config_dir_lock_{ makeConfigDirLock(config_dir) }
     , resume_dir_{ makeResumeDir(config_dir) }
@@ -2187,6 +2196,7 @@ tr_session::tr_session(std::string_view config_dir, tr_variant const& settings_d
     , session_thread_{ tr_session_thread::create() }
     , timer_maker_{ std::make_unique<tr::EvTimerMaker>(event_base()) }
     , settings_{ settings_dict }
+    , ipv6_enabled_{ ipv6_enabled }
     , session_id_{ tr_time }
     , peer_mgr_{ tr_peerMgrNew(this), &tr_peerMgrFree }
     , rpc_server_{ std::make_unique<tr_rpc_server>(this, tr_rpc_server::Settings{ settings_dict }) }

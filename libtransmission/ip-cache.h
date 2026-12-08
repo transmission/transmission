@@ -64,7 +64,7 @@ public:
         [[nodiscard]] virtual tr::TimerMaker& timer_maker() = 0;
     };
 
-    static std::shared_ptr<tr_ip_cache> create(Mediator& mediator);
+    static std::shared_ptr<tr_ip_cache> create(Mediator& mediator, bool ipv6_enabled = true);
 
     tr_ip_cache() = delete;
     ~tr_ip_cache();
@@ -107,7 +107,7 @@ private:
     template<typename T>
     using array_ip_t = std::array<T, NUM_TR_AF_INET_TYPES>;
 
-    explicit tr_ip_cache(Mediator& mediator_in);
+    explicit tr_ip_cache(Mediator& mediator_in, bool ipv6_enabled);
 
     void unset_global_addr(tr_address_type type) noexcept;
     void set_source_addr(tr_address const& addr_new) noexcept;
@@ -151,7 +151,7 @@ private:
     array_ip_t<std::unique_ptr<tr::Timer>> upkeep_timers_;
 
     // Whether this machine supports this IP protocol
-    array_ip_t<bool> has_ip_protocol_ = { true, true };
+    array_ip_t<bool> has_ip_protocol_;
 
     array_ip_t<size_t> ix_service_ = {};
 };

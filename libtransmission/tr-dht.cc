@@ -189,7 +189,7 @@ public:
 
     void maybe_add_node(tr_address const& addr, tr_port port) override
     {
-        if (addr.is_ipv4())
+        if (addr.is_ipv4() && is_valid_socket(udp4_socket_))
         {
             auto sin = sockaddr_in{};
             sin.sin_family = AF_INET;
@@ -197,7 +197,7 @@ public:
             sin.sin_port = port.network();
             mediator_.api().ping_node(reinterpret_cast<sockaddr*>(&sin), sizeof(sin));
         }
-        else if (addr.is_ipv6())
+        else if (addr.is_ipv6() && is_valid_socket(udp6_socket_))
         {
             auto sin6 = sockaddr_in6{};
             sin6.sin6_family = AF_INET6;
@@ -544,7 +544,7 @@ private:
 
     ///
 
-    static void get_nodes_from_bootstrap_file(std::string_view filename, Nodes& nodes)
+    void get_nodes_from_bootstrap_file(std::string_view filename, Nodes& nodes) const
     {
         auto in = std::ifstream{ std::string{ filename } };
         if (!in.is_open())
@@ -576,11 +576,11 @@ private:
         }
     }
 
-    static void get_nodes_from_name(char const* name, tr_port port_in, Nodes& nodes)
+    void get_nodes_from_name(char const* name, tr_port port_in, Nodes& nodes) const
     {
         auto hints = addrinfo{};
         hints.ai_socktype = SOCK_DGRAM;
-        hints.ai_family = AF_UNSPEC;
+        hints.ai_family = is_valid_socket(udp6_socket_) ? AF_UNSPEC : AF_INET;
         hints.ai_protocol = 0;
         hints.ai_flags = 0;
 

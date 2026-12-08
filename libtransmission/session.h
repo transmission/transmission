@@ -153,7 +153,13 @@ private:
                 return {};
             }
 
-            return tr_address::from_string(session_.announceIP());
+            auto const address = tr_address::from_string(session_.announceIP());
+            return address && (allows_ipv6() || address->is_ipv4()) ? address : std::nullopt;
+        }
+
+        [[nodiscard]] bool allows_ipv6() const override
+        {
+            return session_.allows_ipv6();
         }
 
     private:
@@ -396,7 +402,12 @@ private:
 public:
     using Settings = tr::SessionSettings;
 
-    explicit tr_session(std::string_view config_dir, tr_variant const& settings_dict);
+    explicit tr_session(std::string_view config_dir, tr_variant const& settings_dict, bool ipv6_enabled);
+
+    [[nodiscard]] constexpr bool allows_ipv6() const noexcept
+    {
+        return ipv6_enabled_;
+    }
 
     [[nodiscard]] std::string_view sessionId() const
     {
@@ -1021,6 +1032,23 @@ public:
 
     void fetch(tr_web::FetchOptions&& options) const
     {
+        using IPProtocol = tr_web::FetchOptions::IPProtocol;
+
+        if (!allows_ipv6())
+        {
+            if (options.ip_proto == IPProtocol::V6)
+            {
+                if (options.done_func)
+                {
+                    auto response = tr_web::FetchResponse{};
+                    response.user_data = options.done_func_user_data;
+                    session_thread_->queue(std::move(options.done_func), std::move(response));
+                }
+                return;
+            }
+            options.ip_proto = IPProtocol::V4;
+        }
+
         if (web_)
         {
             web_->fetch(std::move(options));
@@ -1220,6 +1248,7 @@ private:
     /// trivial type fields
 
     Settings settings_;
+    bool const ipv6_enabled_;
 
     tr_session_queue_start_func queue_start_callback_ = nullptr;
 
@@ -1291,7 +1320,8 @@ private:
 
     // depends-on: timer_maker_, settings_, local_peer_port_
     PortForwardingMediator port_forwarding_mediator_{ *this };
-    std::unique_ptr<tr_port_forwarding> port_forwarding_ = tr_port_forwarding::create(port_forwarding_mediator_);
+    // MiniUPnPc can use IPv6 for a router's control URL even with IPv4 discovery.
+    std::unique_ptr<tr_port_forwarding> port_forwarding_ = tr_port_forwarding::create(port_forwarding_mediator_, ipv6_enabled_);
 
     // depends-on: session_thread_, top_bandwidth_
     AltSpeedMediator alt_speed_mediator_{ *this };
@@ -1312,7 +1342,7 @@ public:
 private:
     // depends-on: settings_, session_thread_, timer_maker_, web_
     IPCacheMediator ip_cache_mediator_{ *this };
-    std::shared_ptr<tr_ip_cache> ip_cache_ = tr_ip_cache::create(ip_cache_mediator_);
+    std::shared_ptr<tr_ip_cache> ip_cache_ = tr_ip_cache::create(ip_cache_mediator_, ipv6_enabled_);
 
     // depends-on: settings_, session_thread_, torrents_, global_ip_cache (via tr_session::bind_address())
     WebMediator web_mediator_{ this };

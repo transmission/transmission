@@ -135,6 +135,11 @@ public:
         return type_ == TR_RPC_INET_ADDR;
     }
 
+    [[nodiscard]] constexpr bool is_ipv6() const noexcept
+    {
+        return is_inet_addr() && inet_addr_.is_ipv6();
+    }
+
     bool from_string(std::string_view src)
     {
         if (auto address = tr_address::from_string(src); address.has_value())
@@ -787,6 +792,12 @@ void start_server(tr_rpc_server* server)
 {
     if (server->httpd)
     {
+        return;
+    }
+
+    if (!server->session->allows_ipv6() && server->bind_address_->is_ipv6())
+    {
+        tr_logAddError(_("Cannot bind the RPC server to an IPv6 address while IPv6 is disabled"));
         return;
     }
 

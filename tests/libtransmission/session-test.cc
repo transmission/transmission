@@ -305,6 +305,31 @@ TEST_F(SessionTest, honorsSettings)
     tr_sessionClose(session, 0.5);
 }
 
+TEST_F(SessionTest, canDisableIpv6AtStartup)
+{
+    auto settings = tr_sessionGetDefaultSettings();
+    auto* const settings_map = settings.get_if<tr_variant::Map>();
+    ASSERT_NE(settings_map, nullptr);
+    settings_map->insert_or_assign(TR_KEY_ipv6_enabled, false);
+    settings_map->insert_or_assign(TR_KEY_bind_address_ipv6, "::1"sv);
+    settings_map->insert_or_assign(TR_KEY_dht_enabled, false);
+    settings_map->insert_or_assign(TR_KEY_ip_endpoints_ipv4, tr_variant::Vector{});
+    settings_map->insert_or_assign(TR_KEY_ip_endpoints_ipv6, tr_variant::Vector{});
+    settings_map->insert_or_assign(TR_KEY_peer_port_random_on_start, true);
+    settings_map->insert_or_assign(TR_KEY_port_forwarding_enabled, false);
+    auto* const session = tr_sessionInit(sandboxDir(), false, settings);
+
+    EXPECT_FALSE(session->has_ip_protocol(TR_AF_INET6));
+    EXPECT_TRUE(session->bind_address(TR_AF_INET6).is_any());
+    EXPECT_FALSE(is_valid_socket(session->udp_core_->socket6()));
+
+    settings_map->insert_or_assign(TR_KEY_ipv6_enabled, true);
+    tr_sessionSet(session, settings);
+    EXPECT_FALSE(session->has_ip_protocol(TR_AF_INET6));
+
+    tr_sessionClose(session, 0.5);
+}
+
 TEST_F(SessionTest, savesSettings)
 {
     // Baseline: confirm that these settings are disabled by default
