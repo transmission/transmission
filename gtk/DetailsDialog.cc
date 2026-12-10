@@ -2280,24 +2280,32 @@ void AddTrackerDialog::on_response(int response)
 
     if (response == TR_GTK_RESPONSE_TYPE(ACCEPT))
     {
-        auto const url = gtr_str_strip(url_entry_->get_text());
-
-        if (!url.empty())
+        // Several trackers can be added at once, separated by whitespace or newlines
+        auto urls = std::vector<std::string>{};
+        auto const text = url_entry_->get_text().raw();
+        auto stream = std::istringstream{ text };
+        for (auto url = std::string{}; stream >> url;)
         {
-            if (tr_urlIsValidTracker(url.c_str()))
-            {
-                // TODO(ckerr) migrate to `TR_KEY_tracker_list`
-                auto params = tr_variant::Map{ 2U };
-                params.try_emplace(TR_KEY_ids, Session::to_variant({ torrent_id_ }));
-                params.try_emplace(TR_KEY_tracker_add, Session::to_variant({ url.raw() }));
-                core_->exec(TR_KEY_torrent_set, std::move(params));
-                parent_.refresh();
-            }
-            else
-            {
-                gtr_unrecognized_url_dialog(*this, url);
-                destroy = false;
-            }
+            urls.push_back(url);
+        }
+
+        if (auto const invalid = std::find_if(
+                std::begin(urls),
+                std::end(urls),
+                [](auto const& url) { return !tr_urlIsValidTracker(url.c_str()); });
+            invalid != std::end(urls))
+        {
+            gtr_unrecognized_url_dialog(*this, *invalid);
+            destroy = false;
+        }
+        else if (!urls.empty())
+        {
+            // TODO(ckerr) migrate to `TR_KEY_tracker_list`
+            auto params = tr_variant::Map{ 2U };
+            params.try_emplace(TR_KEY_ids, Session::to_variant({ torrent_id_ }));
+            params.try_emplace(TR_KEY_tracker_add, Session::to_variant(urls));
+            core_->exec(TR_KEY_torrent_set, std::move(params));
+            parent_.refresh();
         }
     }
 
