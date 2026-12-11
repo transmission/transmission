@@ -10,6 +10,7 @@
 #include <cstring> /* for strcspn() */
 #include <ctime>
 #include <memory>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -33,10 +34,9 @@
 
 #include <libdeflate.h>
 
-#include "libtransmission/transmission.h"
-
 #include "libtransmission/crypto-utils.h" /* tr_ssha1_matches() */
 #include "libtransmission/error.h"
+#include "libtransmission/file-utils.h"
 #include "libtransmission/log.h"
 #include "libtransmission/net.h"
 #include "libtransmission/platform.h" /* tr_getWebClientDir() */
@@ -44,9 +44,10 @@
 #include "libtransmission/rpc-server.h"
 #include "libtransmission/rpcimpl.h"
 #include "libtransmission/session.h"
+#include "libtransmission/string-utils.h"
 #include "libtransmission/timer.h"
 #include "libtransmission/tr-strbuf.h"
-#include "libtransmission/utils.h"
+#include "libtransmission/types.h"
 #include "libtransmission/variant.h"
 #include "libtransmission/web-utils.h"
 
@@ -176,7 +177,15 @@ namespace
 {
 int constexpr DeflateLevel = 6; // medium / default
 
-// ---
+// Prevent clickjacking on the browser-facing WebUI and RPC responses.
+// https://github.com/transmission/transmission/issues/8726
+// https://cheatsheetseries.owasp.org/cheatsheets/Clickjacking_Defense_Cheat_Sheet.html.
+void add_clickjacking_prevention_headers(struct evkeyvalq* headers)
+{
+    // Send X-Frame-Options for older browsers + CSP frame-ancestors for newer ones
+    evhttp_add_header(headers, "X-Frame-Options", "SAMEORIGIN");
+    evhttp_add_header(headers, "Content-Security-Policy", "frame-ancestors 'self'");
+}
 
 void send_simple_response(struct evhttp_request* req, int code, char const* text = nullptr)
 {
@@ -238,7 +247,7 @@ void send_simple_response(struct evhttp_request* req, int code, char const* text
         auto const max_compressed_len = libdeflate_deflate_compress_bound(server->compressor.get(), std::size(content));
 
         auto iov = evbuffer_iovec{};
-        evbuffer_reserve_space(out, std::max(std::size(content), max_compressed_len), &iov, 1);
+        evbuffer_reserve_space(out, static_cast<ev_ssize_t>(std::max(std::size(content), max_compressed_len)), &iov, 1);
 
         auto const compressed_len = libdeflate_gzip_compress(
             server->compressor.get(),
@@ -253,7 +262,7 @@ void send_simple_response(struct evhttp_request* req, int code, char const* text
         }
         else
         {
-            std::copy(std::begin(content), std::end(content), static_cast<char*>(iov.iov_base));
+            std::ranges::copy(content, static_cast<char*>(iov.iov_base));
             iov.iov_len = std::size(content);
         }
 
@@ -367,7 +376,7 @@ void handle_rpc_from_json(struct evhttp_request* req, tr_rpc_server* server, std
         server->session,
         json,
         // NOLINTNEXTLINE(cppcoreguidelines-rvalue-reference-param-not-moved)
-        [req, server](tr_session* /*session*/, tr_variant&& content)
+        [req, server](tr_variant&& content)
         {
             if (!content.has_value())
             {
@@ -427,7 +436,7 @@ bool is_address_allowed(tr_rpc_server const* server, char const* address)
     auto const* const addr = std::empty(native) ? address : native.c_str();
 
     auto const& src = server->whitelist_;
-    return std::any_of(std::begin(src), std::end(src), [&addr](auto const& s) { return tr_wildmat(addr, s.c_str()); });
+    return std::ranges::any_of(src, [&addr](auto const& s) { return tr_wildmat(addr, s.c_str()); });
 }
 
 bool isIPAddressWithOptionalPort(char const* host)
@@ -478,16 +487,13 @@ bool isHostnameAllowed(tr_rpc_server const* server, evhttp_request* const req)
 
     auto const& src = server->host_whitelist_;
     auto const hostname_sz = tr_urlbuf{ hostname };
-    return std::any_of(
-        std::begin(src),
-        std::end(src),
-        [&hostname_sz](auto const& str) { return tr_wildmat(hostname_sz, str.c_str()); });
+    return std::ranges::any_of(src, [&hostname_sz](auto const& str) { return tr_wildmat(hostname_sz, str.c_str()); });
 }
 
 bool test_session_id(tr_rpc_server const* server, evhttp_request* const req)
 {
     auto const* const input_headers = evhttp_request_get_input_headers(req);
-    char const* const session_id = evhttp_find_header(input_headers, TR_RPC_SESSION_ID_HEADER);
+    char const* const session_id = evhttp_find_header(input_headers, std::data(TrRpcSessionIdHeader));
     return session_id != nullptr && server->session->sessionId() == session_id;
 }
 
@@ -544,6 +550,7 @@ void handle_request(struct evhttp_request* req, void* arg)
 
     auto* const output_headers = evhttp_request_get_output_headers(req);
     evhttp_add_header(output_headers, "Server", MY_REALM);
+    add_clickjacking_prevention_headers(output_headers);
 
     if (server->is_anti_brute_force_enabled() && server->login_attempts_ >= server->settings().anti_brute_force_limit)
     {
@@ -563,17 +570,9 @@ void handle_request(struct evhttp_request* req, void* arg)
         return;
     }
 
-    evhttp_add_header(output_headers, "Access-Control-Allow-Origin", "*");
-
     auto const* const input_headers = evhttp_request_get_input_headers(req);
     if (auto const cmd = evhttp_request_get_command(req); cmd == EVHTTP_REQ_OPTIONS)
     {
-        if (char const* headers = evhttp_find_header(input_headers, "Access-Control-Request-Headers"); headers != nullptr)
-        {
-            evhttp_add_header(output_headers, "Access-Control-Allow-Headers", headers);
-        }
-
-        evhttp_add_header(output_headers, "Access-Control-Allow-Methods", "GET, POST, OPTIONS");
         send_simple_response(req, HTTP_OK);
         return;
     }
@@ -584,7 +583,7 @@ void handle_request(struct evhttp_request* req, void* arg)
     auto const rpc_base_path = tr_urlbuf{ base_path, TrHttpServerRpcRelativePath };
     auto const deprecated_web_path = tr_urlbuf{ base_path, "web" /*no trailing slash*/ };
 
-    char const* const uri = evhttp_request_get_uri(req);
+    auto const uri = std::string_view{ evhttp_request_get_uri(req) };
 
     // Handle this redirect before the authorization check so all URLs leading
     // to the UI get funneled through the login redirect flow
@@ -662,45 +661,45 @@ void handle_request(struct evhttp_request* req, void* arg)
             fmt::format(fmt::runtime(_("Rejected request from {host} (Host not whitelisted)")), fmt::arg("host", remote_host)));
         send_simple_response(req, 421, Body);
     }
-#ifdef REQUIRE_SESSION_ID
-    else if (!test_session_id(server, req))
-    {
-        auto const session_id = std::string{ server->session->sessionId() };
-        auto const body = fmt::format(
-            "<p>Your request had an invalid session_id header.</p>"
-            "<p>To fix this, follow these steps:"
-            "<ol><li> When reading a response, get its " TR_RPC_SESSION_ID_HEADER
-            " header and remember it"
-            "<li> Add the updated header to your outgoing requests"
-            "<li> When you get this 409 error message, resend your request with the updated header"
-            "</ol></p>"
-            "<p>This requirement has been added to help prevent "
-            "<a href=\"https://en.wikipedia.org/wiki/Cross-site_request_forgery\">CSRF</a> "
-            "attacks.</p>"
-            "<p><code>{:s}: {:s}</code></p>",
-            TR_RPC_SESSION_ID_HEADER,
-            session_id);
-        evhttp_add_header(output_headers, TR_RPC_SESSION_ID_HEADER, session_id.c_str());
-        evhttp_add_header(output_headers, TR_RPC_RPC_VERSION_HEADER, std::data(TrRpcVersionSemver));
-        evhttp_add_header(
-            output_headers,
-            "Access-Control-Expose-Headers",
-            TR_RPC_SESSION_ID_HEADER ", " TR_RPC_RPC_VERSION_HEADER);
-        send_simple_response(req, 409, body.c_str());
-    }
-#endif
-    else if (tr_strv_starts_with(uri, rpc_base_path))
-    {
-        handle_rpc(req, server);
-    }
-    else
+    else if (
+        !uri.starts_with(rpc_base_path.sv()) ||
+        (uri.size() != rpc_base_path.size() && uri.substr(rpc_base_path.size()) != "/"sv))
     {
         tr_logAddWarn(
             fmt::format(
                 fmt::runtime(_("Unknown URI from {host}: '{uri}'")),
                 fmt::arg("host", remote_host),
                 fmt::arg("uri", uri)));
-        send_simple_response(req, HTTP_NOTFOUND, uri);
+        // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage)
+        send_simple_response(req, HTTP_NOTFOUND, uri.data());
+    }
+#ifdef REQUIRE_SESSION_ID
+    else if (!test_session_id(server, req))
+    {
+        auto const session_id = std::string{ server->session->sessionId() };
+        evhttp_add_header(output_headers, std::data(TrRpcSessionIdHeader), session_id.c_str());
+
+        evhttp_add_header(output_headers, std::data(TrRpcVersionHeader), std::data(TrRpcVersionSemver));
+
+        auto const body = fmt::format(
+            "<p>Your request had an invalid session_id header.</p>"
+            "<p>To fix this, follow these steps:"
+            "<ol><li> When reading a response, get its {0:s} header and remember it"
+            "<li> Add the updated header to your outgoing requests"
+            "<li> When you get this 409 error message, resend your request with the updated header"
+            "</ol></p>"
+            "<p>This requirement has been added to help prevent "
+            "<a href=\"https://en.wikipedia.org/wiki/Cross-site_request_forgery\">CSRF</a> "
+            "attacks.</p>"
+            "<p><code>{0:s}: {1:s}</code></p>",
+            TrRpcSessionIdHeader,
+            session_id);
+        send_simple_response(req, 409, body.c_str());
+    }
+#endif
+    else
+    {
+        handle_rpc(req, server);
     }
 }
 
@@ -790,14 +789,14 @@ int tr_evhttp_bind_socket(struct evhttp* httpd, char const* address, ev_uint16_t
         return evhttp_bind_socket(httpd, address, port);
     }
 
-    int const fd = socket(result->ai_family, result->ai_socktype, result->ai_protocol);
-    if (fd == INVALID_SOCKET)
+    auto const fd = socket(result->ai_family, result->ai_socktype, result->ai_protocol);
+    if (!is_valid_socket(fd))
     {
         freeaddrinfo(result);
         return evhttp_bind_socket(httpd, address, port);
     }
-    evutil_make_socket_nonblocking(fd);
-    evutil_make_listen_socket_reuseable(fd);
+    evutil_make_socket_nonblocking(static_cast<evutil_socket_t>(fd));
+    evutil_make_listen_socket_reuseable(static_cast<evutil_socket_t>(fd));
 
     // Making dual stack
     if (result->ai_family == AF_INET6)
@@ -808,13 +807,13 @@ int tr_evhttp_bind_socket(struct evhttp* httpd, char const* address, ev_uint16_t
     // Set keep alive
     int on = 1;
     setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, reinterpret_cast<char*>(&on), sizeof(on));
-    if (bind(fd, result->ai_addr, result->ai_addrlen) != 0 || listen(fd, 128) == -1)
+    if (bind(fd, result->ai_addr, static_cast<int>(result->ai_addrlen)) != 0 || listen(fd, 128) == -1)
     {
         closesocket(fd);
         freeaddrinfo(result);
         return evhttp_bind_socket(httpd, address, port);
     }
-    if (evhttp_accept_socket(httpd, fd) == 0)
+    if (evhttp_accept_socket(httpd, static_cast<evutil_socket_t>(fd)) == 0)
     {
         freeaddrinfo(result);
         return 0;
@@ -1077,6 +1076,18 @@ void tr_rpc_server::load(Settings&& settings)
         {
             tr_logAddInfo(_("Password required"));
         }
+        else if (!this->is_whitelist_enabled())
+        {
+            tr_logAddWarn(
+                "The RPC server has no password and its IP whitelist is disabled. "
+                "Anyone who can reach it has full control. "
+                "Consider enabling 'rpc_whitelist_enabled' or "
+                "setting 'rpc_authentication_required' and 'rpc_password'.");
+        }
+    }
+    else
+    {
+        session->run_in_session_thread(stop_server, this);
     }
 
     if (!std::empty(web_client_dir_))

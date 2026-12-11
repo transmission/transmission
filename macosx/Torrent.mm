@@ -3,6 +3,8 @@
 // License text can be found in the licenses/ folder.
 
 #include <optional>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <fmt/format.h>
@@ -11,13 +13,16 @@
 
 #include <libtransmission/error.h>
 #include <libtransmission/log.h>
-#include <libtransmission/utils.h>
+#include <libtransmission/string-utils.h>
 
 #import "Torrent.h"
 #import "GroupsController.h"
 #import "FileListNode.h"
 #import "NSStringAdditions.h"
 #import "TrackerNode.h"
+#import "Utils.h"
+
+using tr::Values::Speed;
 
 NSString* const kTorrentDidChangeGroupNotification = @"TorrentDidChangeGroup";
 
@@ -28,7 +33,6 @@ static dispatch_queue_t timeMachineExcludeQueue;
 @interface Torrent ()
 
 @property(nonatomic, readonly) tr_torrent* fHandle;
-@property(nonatomic) tr_stat const* fStat;
 
 @property(nonatomic, readonly) NSUserDefaults* fDefaults;
 
@@ -46,6 +50,9 @@ static dispatch_queue_t timeMachineExcludeQueue;
 @property(nonatomic) TorrentDeterminationType fDownloadFolderDetermination;
 
 @property(nonatomic) BOOL fResumeOnWake;
+@property(nonatomic, copy, readwrite) NSString* hashString;
+
+- (BOOL)canChangeDownloadChecks;
 
 - (void)renameFinished:(BOOL)success
                  nodes:(NSArray<FileListNode*>*)nodes
@@ -58,27 +65,15 @@ static dispatch_queue_t timeMachineExcludeQueue;
 
 @end
 
-void renameCallback(tr_torrent* /*torrent*/, char const* oldPathCharString, char const* newNameCharString, int error, void* contextInfo)
+[[nodiscard]]
+static bool canChangeDownloadCheck(tr_file_view const& file)
 {
-    @autoreleasepool
-    {
-        NSString* oldPath = @(oldPathCharString);
-        NSString* newName = @(newNameCharString);
-
-        dispatch_async(dispatch_get_main_queue(), ^{
-            NSDictionary* contextDict = (__bridge_transfer NSDictionary*)contextInfo;
-            Torrent* torrentObject = contextDict[@"Torrent"];
-            [torrentObject renameFinished:error == 0 nodes:contextDict[@"Nodes"]
-                        completionHandler:contextDict[@"CompletionHandler"]
-                                  oldPath:oldPath
-                                  newName:newName];
-        });
-    }
+    return file.have < file.length;
 }
 
-bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
+static bool trashDataFile(std::string_view const filename, tr_error* error)
 {
-    if (filename == NULL)
+    if (std::empty(filename))
     {
         return false;
     }
@@ -86,9 +81,12 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
     @autoreleasepool
     {
         NSError* localError;
-        if (![Torrent trashFile:@(filename) error:&localError])
+        if (![Torrent trashFile:tr_strv_to_utf8_nsstring(filename) error:&localError])
         {
-            error->set(static_cast<int>(localError.code), localError.description.UTF8String);
+            if (error != nullptr)
+            {
+                error->set(static_cast<int>(localError.code), localError.description.UTF8String);
+            }
             return false;
         }
     }
@@ -96,7 +94,30 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
     return true;
 }
 
+static tr_torrent_rename_done_func makeRenameDoneCallback(NSDictionary* contextInfo)
+{
+    return [contextInfo](tr_torrent_id_t const /*tor_id*/, std::string_view const oldpath, std::string_view const newname, tr_error const& error)
+    {
+        @autoreleasepool
+        {
+            NSString* const oldPath = tr_strv_to_utf8_nsstring(oldpath);
+            NSString* const newName = tr_strv_to_utf8_nsstring(newname);
+
+            dispatch_async(dispatch_get_main_queue(), ^{
+                Torrent* torrentObject = contextInfo[@"Torrent"];
+                [torrentObject renameFinished:error.code() == 0 nodes:contextInfo[@"Nodes"]
+                            completionHandler:contextInfo[@"CompletionHandler"]
+                                      oldPath:oldPath
+                                      newName:newName];
+            });
+        }
+    };
+}
+
 @implementation Torrent
+{
+    tr_stat _fStat;
+}
 
 + (void)initialize
 {
@@ -192,7 +213,8 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
     //allow the file to be indexed by Time Machine
     [self setTimeMachineExclude:NO];
 
-    tr_torrentRemove(self.fHandle, trashFiles, trashDataFile, nullptr, nullptr, nullptr);
+    tr_torrentRemove(self.fHandle, trashFiles, trashDataFile);
+    _fHandle = nullptr;
 }
 
 - (void)changeDownloadFolderBeforeUsing:(NSString*)folder determinationType:(TorrentDeterminationType)determinationType
@@ -207,7 +229,7 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
 
 - (NSString*)currentDirectory
 {
-    return @(tr_torrentGetCurrentDir(self.fHandle));
+    return tr_strv_to_utf8_nsstring(tr_torrentGetCurrentDir(self.fHandle));
 }
 
 - (void)getAvailability:(int8_t*)tab size:(int)size
@@ -240,62 +262,28 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
     self.fPreviousFinishedIndexesDate = indexes != nil ? [[NSDate alloc] init] : nil;
 }
 
-- (void)update
++ (BOOL)updateTorrents:(NSArray<Torrent*>*)torrents fromStats:(std::vector<tr_stat>)stats
 {
-    [Torrent updateTorrents:@[ self ]];
-}
-
-+ (void)updateTorrents:(NSArray<Torrent*>*)torrents
-{
-    if (torrents == nil || torrents.count == 0)
-    {
-        return;
-    }
-
-    std::vector<Torrent*> torrent_objects;
-    torrent_objects.reserve(torrents.count);
-
-    std::vector<tr_torrent*> torrent_handles;
-    torrent_handles.reserve(torrents.count);
-
-    std::vector<BOOL> was_transmitting;
-    was_transmitting.reserve(torrents.count);
-
+    auto torrents_by_id = std::unordered_map<tr_torrent_id_t, Torrent*>{};
+    torrents_by_id.reserve(torrents.count);
     for (Torrent* torrent in torrents)
     {
-        if (torrent == nil || torrent.fHandle == nullptr)
-        {
-            continue;
-        }
-
-        torrent_objects.emplace_back(torrent);
-        torrent_handles.emplace_back(torrent.fHandle);
-        was_transmitting.emplace_back(torrent.fStat != nullptr && torrent.transmitting);
+        torrents_by_id.try_emplace(torrent.id, torrent);
     }
 
-    if (torrent_handles.empty())
+    bool transmitting_changed = false;
+    for (auto& stat : stats)
     {
-        return;
-    }
-
-    auto const stats = tr_torrentStat(torrent_handles.data(), torrent_handles.size());
-
-    // Assign stats and post notifications.
-    for (size_t i = 0, n = torrent_objects.size(); i < n; ++i)
-    {
-        Torrent* const torrent = torrent_objects[i];
-        torrent.fStat = stats[i];
-
-        //make sure the "active" filter is updated when transmitting changes
-        if (was_transmitting[i] != torrent.transmitting)
+        if (auto const iter = torrents_by_id.find(stat.id); iter != torrents_by_id.end())
         {
-            //posting asynchronously with coalescing to prevent stack overflow on lots of torrents changing state at the same time
-            [NSNotificationQueue.defaultQueue enqueueNotification:[NSNotification notificationWithName:@"UpdateTorrentsState" object:nil]
-                                                     postingStyle:NSPostASAP
-                                                     coalesceMask:NSNotificationCoalescingOnName
-                                                         forModes:nil];
+            Torrent* const torrent = iter->second;
+            auto const was_transmitting = torrent.transmitting;
+            torrent->_fStat = std::move(stat);
+            transmitting_changed |= was_transmitting != torrent.transmitting;
         }
     }
+
+    return transmitting_changed;
 }
 
 - (void)startTransferIgnoringQueue:(BOOL)ignoreQueue
@@ -303,7 +291,6 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
     if ([self alertForRemainingDiskSpace])
     {
         ignoreQueue ? tr_torrentStartNow(self.fHandle) : tr_torrentStart(self.fHandle);
-        [self update];
 
         //capture, specifically, stop-seeding settings changing to unlimited
         [NSNotificationCenter.defaultCenter postNotificationName:@"UpdateOptions" object:nil];
@@ -325,7 +312,6 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
     if ([self alertForRemainingDiskSpace])
     {
         tr_torrentStart(self.fHandle);
-        [self update];
 
         //capture, specifically, stop-seeding settings changing to unlimited
         [NSNotificationCenter.defaultCenter postNotificationName:@"UpdateOptions" object:nil];
@@ -335,7 +321,6 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
 - (void)stopTransfer
 {
     tr_torrentStop(self.fHandle);
-    [self update];
 }
 
 - (void)sleep
@@ -357,7 +342,7 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
 
 - (NSUInteger)queuePosition
 {
-    return self.fStat->queuePosition;
+    return _fStat.queue_position;
 }
 
 - (void)setQueuePosition:(NSUInteger)index
@@ -378,7 +363,6 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
 - (void)resetCache
 {
     tr_torrentVerify(self.fHandle);
-    [self update];
 }
 
 - (BOOL)isMagnet
@@ -388,12 +372,12 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
 
 - (NSString*)magnetLink
 {
-    return @(tr_torrentGetMagnetLink(self.fHandle).c_str());
+    return tr_strv_to_utf8_nsstring(tr_torrentGetMagnetLink(self.fHandle));
 }
 
 - (CGFloat)ratio
 {
-    return self.fStat->ratio;
+    return _fStat.upload_ratio;
 }
 
 - (tr_ratiolimit)ratioSetting
@@ -420,7 +404,7 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
 
 - (CGFloat)progressStopRatio
 {
-    return self.fStat->seedRatioPercentDone;
+    return _fStat.seed_ratio_percent_done;
 }
 
 - (tr_idlelimit)idleSetting
@@ -447,22 +431,22 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
 
 - (BOOL)usesSpeedLimit:(BOOL)upload
 {
-    return tr_torrentUsesSpeedLimit(self.fHandle, upload ? TR_UP : TR_DOWN);
+    return tr_torrentUsesSpeedLimit(self.fHandle, upload ? tr_direction::Up : tr_direction::Down);
 }
 
 - (void)setUseSpeedLimit:(BOOL)use upload:(BOOL)upload
 {
-    tr_torrentUseSpeedLimit(self.fHandle, upload ? TR_UP : TR_DOWN, use);
+    tr_torrentUseSpeedLimit(self.fHandle, upload ? tr_direction::Up : tr_direction::Down, use);
 }
 
 - (NSUInteger)speedLimit:(BOOL)upload
 {
-    return tr_torrentGetSpeedLimit_KBps(self.fHandle, upload ? TR_UP : TR_DOWN);
+    return tr_torrentGetSpeedLimit_KBps(self.fHandle, upload ? tr_direction::Up : tr_direction::Down);
 }
 
 - (void)setSpeedLimit:(NSUInteger)limit upload:(BOOL)upload
 {
-    tr_torrentSetSpeedLimit_KBps(self.fHandle, upload ? TR_UP : TR_DOWN, limit);
+    tr_torrentSetSpeedLimit_KBps(self.fHandle, upload ? tr_direction::Up : tr_direction::Down, limit);
 }
 
 - (BOOL)usesGlobalSpeedLimit
@@ -488,7 +472,7 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
 }
 - (BOOL)waitingToStart
 {
-    return self.fStat->activity == TR_STATUS_DOWNLOAD_WAIT || self.fStat->activity == TR_STATUS_SEED_WAIT;
+    return _fStat.activity == TR_STATUS_DOWNLOAD_WAIT || _fStat.activity == TR_STATUS_SEED_WAIT;
 }
 
 - (tr_priority_t)priority
@@ -646,7 +630,7 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
 
 - (NSString*)name
 {
-    return @(tr_torrentName(self.fHandle));
+    return tr_strv_to_utf8_nsstring(tr_torrentName(self.fHandle));
 }
 
 - (BOOL)isFolder
@@ -661,7 +645,7 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
 
 - (uint64_t)sizeLeft
 {
-    return self.fStat->leftUntilDone;
+    return _fStat.left_until_done;
 }
 
 - (NSMutableArray*)allTrackerStats
@@ -710,8 +694,8 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
     }
 
     auto const old_list = tr_torrentGetTrackerList(self.fHandle);
-    auto const new_list = fmt::format(FMT_STRING("{:s}\n\n{:s}"), old_list, new_tracker.UTF8String);
-    BOOL const success = tr_torrentSetTrackerList(self.fHandle, new_list.c_str());
+    auto const new_list = fmt::format("{:s}\n\n{:s}", old_list, new_tracker.UTF8String);
+    BOOL const success = tr_torrentSetTrackerList(self.fHandle, new_list);
 
     return success;
 }
@@ -741,7 +725,7 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
         current_tier = tracker.tier;
     }
 
-    BOOL const success = tr_torrentSetTrackerList(self.fHandle, new_list.c_str());
+    BOOL const success = tr_torrentSetTrackerList(self.fHandle, new_list);
     NSAssert(success, @"Removing tracker addresses failed");
 }
 
@@ -775,7 +759,7 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
 
 - (NSString*)hashString
 {
-    return @(tr_torrentView(self.fHandle).hash_string);
+    return _hashString;
 }
 
 - (BOOL)privateTorrent
@@ -785,7 +769,7 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
 
 - (NSString*)torrentLocation
 {
-    return @(tr_torrentFilename(self.fHandle).c_str());
+    return tr_strv_to_utf8_nsstring(tr_torrentFilename(self.fHandle));
 }
 
 - (NSString*)dataLocation
@@ -809,7 +793,7 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
     else
     {
         auto const location = tr_torrentFindFile(self.fHandle, 0);
-        return std::empty(location) ? nil : @(location.c_str());
+        return std::empty(location) ? nil : tr_strv_to_utf8_nsstring(location);
     }
 }
 
@@ -849,7 +833,7 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
     else
     {
         auto const location = tr_torrentFindFile(self.fHandle, node.indexes.firstIndex);
-        return std::empty(location) ? nil : @(location.c_str());
+        return std::empty(location) ? nil : tr_strv_to_utf8_nsstring(location);
     }
 }
 
@@ -858,9 +842,18 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
     NSParameterAssert(newName != nil);
     NSParameterAssert(![newName isEqualToString:@""]);
 
+    if (self.fHandle == nullptr)
+    {
+        if (completionHandler != nullptr)
+        {
+            completionHandler(NO);
+        }
+        return;
+    }
+
     NSDictionary* contextInfo = @{ @"Torrent" : self, @"CompletionHandler" : [completionHandler copy] };
 
-    tr_torrentRenamePath(self.fHandle, tr_torrentName(self.fHandle), newName.UTF8String, renameCallback, (__bridge_retained void*)(contextInfo));
+    tr_torrentRenamePath(self.fHandle, tr_torrentName(self.fHandle), newName.UTF8String, makeRenameDoneCallback(contextInfo));
 }
 
 - (void)renameFileNode:(FileListNode*)node
@@ -871,25 +864,34 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
     NSParameterAssert(newName != nil);
     NSParameterAssert(![newName isEqualToString:@""]);
 
+    if (self.fHandle == nullptr)
+    {
+        if (completionHandler != nullptr)
+        {
+            completionHandler(NO);
+        }
+        return;
+    }
+
     NSDictionary* contextInfo = @{ @"Torrent" : self, @"Nodes" : @[ node ], @"CompletionHandler" : [completionHandler copy] };
 
     NSString* oldPath = [node.path stringByAppendingPathComponent:node.name];
-    tr_torrentRenamePath(self.fHandle, oldPath.UTF8String, newName.UTF8String, renameCallback, (__bridge_retained void*)(contextInfo));
+    tr_torrentRenamePath(self.fHandle, oldPath.UTF8String, newName.UTF8String, makeRenameDoneCallback(contextInfo));
 }
 
 - (time_t)eta
 {
-    time_t eta = self.fStat->eta;
+    time_t eta = _fStat.eta;
     if (eta >= 0)
     {
         return eta;
     }
-    time_t etaIdle = self.fStat->etaIdle;
+    time_t etaIdle = _fStat.eta_idle;
     if (etaIdle >= 0 && etaIdle < kETAIdleDisplaySec)
     {
         return etaIdle;
     }
-    if (self.fStat->leftUntilDone <= 0)
+    if (_fStat.left_until_done <= 0)
     {
         // We return smallest amount of time remaining for simplest compliance with sorting.
         return 0;
@@ -900,12 +902,12 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
 
 - (CGFloat)progress
 {
-    return self.fStat->percentComplete;
+    return _fStat.percent_complete;
 }
 
 - (CGFloat)progressDone
 {
-    return self.fStat->percentDone;
+    return _fStat.percent_done;
 }
 
 - (CGFloat)progressLeft
@@ -920,39 +922,38 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
 
 - (CGFloat)checkingProgress
 {
-    return self.fStat->recheckProgress;
+    return _fStat.recheck_progress;
 }
 
 - (CGFloat)availableDesired
 {
-    return (CGFloat)self.fStat->desiredAvailable / self.sizeLeft;
+    return (CGFloat)_fStat.desired_available / self.sizeLeft;
 }
 
 - (BOOL)isActive
 {
-    return self.fStat->activity != TR_STATUS_STOPPED && self.fStat->activity != TR_STATUS_DOWNLOAD_WAIT &&
-        self.fStat->activity != TR_STATUS_SEED_WAIT;
+    return _fStat.activity != TR_STATUS_STOPPED && _fStat.activity != TR_STATUS_DOWNLOAD_WAIT && _fStat.activity != TR_STATUS_SEED_WAIT;
 }
 
 - (BOOL)isTransmitting
 {
-    return self.fStat->peersGettingFromUs > 0 || self.fStat->peersSendingToUs > 0 || self.fStat->webseedsSendingToUs > 0 ||
-        self.fStat->activity == TR_STATUS_CHECK;
+    return _fStat.peers_getting_from_us > 0 || _fStat.peers_sending_to_us > 0 || _fStat.webseeds_sending_to_us > 0 ||
+        _fStat.activity == TR_STATUS_CHECK;
 }
 
 - (BOOL)isSeeding
 {
-    return self.fStat->activity == TR_STATUS_SEED;
+    return _fStat.activity == TR_STATUS_SEED;
 }
 
 - (BOOL)isChecking
 {
-    return self.fStat->activity == TR_STATUS_CHECK || self.fStat->activity == TR_STATUS_CHECK_WAIT;
+    return _fStat.activity == TR_STATUS_CHECK || _fStat.activity == TR_STATUS_CHECK_WAIT;
 }
 
 - (BOOL)isCheckingWaiting
 {
-    return self.fStat->activity == TR_STATUS_CHECK_WAIT;
+    return _fStat.activity == TR_STATUS_CHECK_WAIT;
 }
 
 - (BOOL)allDownloaded
@@ -967,17 +968,17 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
 
 - (BOOL)isFinishedSeeding
 {
-    return self.fStat->finished;
+    return _fStat.finished;
 }
 
 - (BOOL)isError
 {
-    return self.fStat->error == TR_STAT_LOCAL_ERROR;
+    return _fStat.error == tr_stat::Error::LocalError;
 }
 
 - (BOOL)isAnyErrorOrWarning
 {
-    return self.fStat->error != TR_STAT_OK;
+    return _fStat.error != tr_stat::Error::Ok;
 }
 
 - (NSString*)errorMessage
@@ -987,9 +988,8 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
         return @"";
     }
 
-    NSString* error;
-    if (!(error = @(self.fStat->errorString)) &&
-        !(error = [NSString stringWithCString:self.fStat->errorString encoding:NSISOLatin1StringEncoding]))
+    NSString* error = tr_strv_to_utf8_nsstring(_fStat.error_string);
+    if (!error || [error isEqualToString:@""])
     {
         error = [NSString stringWithFormat:@"(%@)", NSLocalizedString(@"unreadable error", "Torrent -> error string unreadable")];
     }
@@ -1002,40 +1002,37 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
 
 - (NSArray<NSDictionary*>*)peers
 {
-    size_t totalPeers;
-    tr_peer_stat* peers = tr_torrentPeers(self.fHandle, &totalPeers);
+    auto const peers = tr_torrentPeers(self.fHandle);
+    size_t const totalPeers = peers.size();
 
     NSMutableArray* peerDicts = [NSMutableArray arrayWithCapacity:totalPeers];
 
-    for (size_t i = 0; i < totalPeers; i++)
+    for (auto const& peer : peers)
     {
-        tr_peer_stat* peer = &peers[i];
         NSMutableDictionary* dict = [NSMutableDictionary dictionaryWithCapacity:12];
 
         dict[@"Name"] = self.name;
-        dict[@"From"] = @(peer->from);
-        dict[@"IP"] = @(peer->addr);
-        dict[@"Port"] = @(peer->port);
-        dict[@"Progress"] = @(peer->progress);
-        dict[@"Seed"] = @(peer->isSeed);
-        dict[@"Encryption"] = @(peer->isEncrypted);
-        dict[@"uTP"] = @(peer->isUTP);
-        dict[@"Client"] = @(peer->client);
-        dict[@"Flags"] = @(peer->flagStr);
+        dict[@"From"] = @(peer.from);
+        dict[@"IP"] = tr_strv_to_utf8_nsstring(peer.addr);
+        dict[@"Port"] = @(peer.port);
+        dict[@"Progress"] = @(peer.progress);
+        dict[@"Seed"] = @(peer.is_seed);
+        dict[@"Encryption"] = @(peer.is_encrypted);
+        dict[@"uTP"] = @(peer.is_utp);
+        dict[@"Client"] = tr_strv_to_utf8_nsstring(peer.user_agent);
+        dict[@"Flags"] = tr_strv_to_utf8_nsstring(peer.flag_str);
 
-        if (peer->isUploadingTo)
+        if (peer.is_uploading_to)
         {
-            dict[@"UL To Rate"] = @(peer->rateToPeer_KBps);
+            dict[@"UL To Rate"] = @(peer.rate_to_peer.count(tr::Values::Speed::Units::KByps));
         }
-        if (peer->isDownloadingFrom)
+        if (peer.is_downloading_from)
         {
-            dict[@"DL From Rate"] = @(peer->rateToClient_KBps);
+            dict[@"DL From Rate"] = @(peer.rate_to_client.count(tr::Values::Speed::Units::KByps));
         }
 
         [peerDicts addObject:dict];
     }
-
-    tr_torrentPeersFree(peers, totalPeers);
 
     return peerDicts;
 }
@@ -1073,9 +1070,9 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
 {
     if (self.magnet)
     {
-        NSString* progressString = self.fStat->metadataPercentComplete > 0.0 ?
+        NSString* progressString = _fStat.metadata_percent_complete > 0.0 ?
             [NSString stringWithFormat:NSLocalizedString(@"%@ of torrent metadata retrieved", "Torrent -> progress string"),
-                                       [NSString percentString:self.fStat->metadataPercentComplete longDecimals:YES]] :
+                                       [NSString percentString:_fStat.metadata_percent_complete longDecimals:YES]] :
             NSLocalizedString(@"torrent metadata needed", "Torrent -> progress string");
 
         return [NSString stringWithFormat:@"%@ — %@", NSLocalizedString(@"Magnetized transfer", "Torrent -> progress string"), progressString];
@@ -1142,15 +1139,15 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
 
     if (self.anyErrorOrWarning)
     {
-        switch (self.fStat->error)
+        switch (_fStat.error)
         {
-        case TR_STAT_LOCAL_ERROR:
+        case tr_stat::Error::LocalError:
             string = NSLocalizedString(@"Error", "Torrent -> status string");
             break;
-        case TR_STAT_TRACKER_ERROR:
+        case tr_stat::Error::TrackerError:
             string = NSLocalizedString(@"Tracker returned error", "Torrent -> status string");
             break;
-        case TR_STAT_TRACKER_WARNING:
+        case tr_stat::Error::TrackerWarning:
             string = NSLocalizedString(@"Tracker returned warning", "Torrent -> status string");
             break;
         default:
@@ -1165,7 +1162,7 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
     }
     else
     {
-        switch (self.fStat->activity)
+        switch (_fStat.activity)
         {
         case TR_STATUS_STOPPED:
             if (self.finishedSeeding)
@@ -1209,7 +1206,7 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
                                                     self.peersSendingToUs];
             }
 
-            if (NSUInteger const webSeedCount = self.fStat->webseedsSendingToUs; webSeedCount > 0)
+            if (NSUInteger const webSeedCount = _fStat.webseeds_sending_to_us; webSeedCount > 0)
             {
                 NSString* webSeedString;
                 if (webSeedCount != 1)
@@ -1254,7 +1251,7 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
     //append even if error
     if (self.active && !self.checking)
     {
-        if (self.fStat->activity == TR_STATUS_DOWNLOAD)
+        if (_fStat.activity == TR_STATUS_DOWNLOAD)
         {
             string = [string stringByAppendingFormat:@" — %@: %@, %@: %@",
                                                      NSLocalizedString(@"DL", "Torrent -> status string"),
@@ -1277,7 +1274,7 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
 {
     NSString* string;
 
-    switch (self.fStat->activity)
+    switch (_fStat.activity)
     {
     case TR_STATUS_STOPPED:
         if (self.finishedSeeding)
@@ -1341,7 +1338,7 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
 
 - (NSString*)stateString
 {
-    switch (self.fStat->activity)
+    switch (_fStat.activity)
     {
     case TR_STATUS_STOPPED:
     case TR_STATUS_DOWNLOAD_WAIT:
@@ -1352,7 +1349,7 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
             NSString* extra = nil;
             if (self.waitingToStart)
             {
-                extra = self.fStat->activity == TR_STATUS_DOWNLOAD_WAIT ?
+                extra = _fStat.activity == TR_STATUS_DOWNLOAD_WAIT ?
                     NSLocalizedString(@"Waiting to download", "Torrent -> status string") :
                     NSLocalizedString(@"Waiting to seed", "Torrent -> status string");
             }
@@ -1382,97 +1379,97 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
 
 - (NSUInteger)totalPeersConnected
 {
-    return self.fStat->peersConnected;
+    return _fStat.peers_connected;
 }
 
 - (NSUInteger)totalPeersTracker
 {
-    return self.fStat->peersFrom[TR_PEER_FROM_TRACKER];
+    return _fStat.peers_from[TR_PEER_FROM_TRACKER];
 }
 
 - (NSUInteger)totalPeersIncoming
 {
-    return self.fStat->peersFrom[TR_PEER_FROM_INCOMING];
+    return _fStat.peers_from[TR_PEER_FROM_INCOMING];
 }
 
 - (NSUInteger)totalPeersCache
 {
-    return self.fStat->peersFrom[TR_PEER_FROM_RESUME];
+    return _fStat.peers_from[TR_PEER_FROM_RESUME];
 }
 
 - (NSUInteger)totalPeersPex
 {
-    return self.fStat->peersFrom[TR_PEER_FROM_PEX];
+    return _fStat.peers_from[TR_PEER_FROM_PEX];
 }
 
 - (NSUInteger)totalPeersDHT
 {
-    return self.fStat->peersFrom[TR_PEER_FROM_DHT];
+    return _fStat.peers_from[TR_PEER_FROM_DHT];
 }
 
 - (NSUInteger)totalPeersLocal
 {
-    return self.fStat->peersFrom[TR_PEER_FROM_LPD];
+    return _fStat.peers_from[TR_PEER_FROM_LPD];
 }
 
 - (NSUInteger)totalPeersLTEP
 {
-    return self.fStat->peersFrom[TR_PEER_FROM_LTEP];
+    return _fStat.peers_from[TR_PEER_FROM_LTEP];
 }
 
 - (NSUInteger)totalKnownPeersTracker
 {
-    return self.fStat->knownPeersFrom[TR_PEER_FROM_TRACKER];
+    return _fStat.known_peers_from[TR_PEER_FROM_TRACKER];
 }
 
 - (NSUInteger)totalKnownPeersIncoming
 {
-    return self.fStat->knownPeersFrom[TR_PEER_FROM_INCOMING];
+    return _fStat.known_peers_from[TR_PEER_FROM_INCOMING];
 }
 
 - (NSUInteger)totalKnownPeersCache
 {
-    return self.fStat->knownPeersFrom[TR_PEER_FROM_RESUME];
+    return _fStat.known_peers_from[TR_PEER_FROM_RESUME];
 }
 
 - (NSUInteger)totalKnownPeersPex
 {
-    return self.fStat->knownPeersFrom[TR_PEER_FROM_PEX];
+    return _fStat.known_peers_from[TR_PEER_FROM_PEX];
 }
 
 - (NSUInteger)totalKnownPeersDHT
 {
-    return self.fStat->knownPeersFrom[TR_PEER_FROM_DHT];
+    return _fStat.known_peers_from[TR_PEER_FROM_DHT];
 }
 
 - (NSUInteger)totalKnownPeersLocal
 {
-    return self.fStat->knownPeersFrom[TR_PEER_FROM_LPD];
+    return _fStat.known_peers_from[TR_PEER_FROM_LPD];
 }
 
 - (NSUInteger)totalKnownPeersLTEP
 {
-    return self.fStat->knownPeersFrom[TR_PEER_FROM_LTEP];
+    return _fStat.known_peers_from[TR_PEER_FROM_LTEP];
 }
 
 - (NSUInteger)peersSendingToUs
 {
-    return self.fStat->peersSendingToUs;
+    return _fStat.peers_sending_to_us;
 }
 
 - (NSUInteger)peersGettingFromUs
 {
-    return self.fStat->peersGettingFromUs;
+    return _fStat.peers_getting_from_us;
 }
 
 - (CGFloat)downloadRate
 {
-    return self.fStat->pieceDownloadSpeed_KBps;
+    return _fStat.piece_download_speed.count(Speed::Units::KByps);
 }
 
 - (CGFloat)uploadRate
 {
-    return self.fStat->pieceUploadSpeed_KBps;
+    return _fStat.piece_upload_speed.count(Speed::Units::KByps);
 }
 
 - (CGFloat)totalRate
@@ -1482,32 +1479,32 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
 
 - (uint64_t)haveVerified
 {
-    return self.fStat->haveValid;
+    return _fStat.have_valid;
 }
 
 - (uint64_t)haveTotal
 {
-    return self.haveVerified + self.fStat->haveUnchecked;
+    return self.haveVerified + _fStat.have_unchecked;
 }
 
 - (uint64_t)totalSizeSelected
 {
-    return self.fStat->sizeWhenDone;
+    return _fStat.size_when_done;
 }
 
 - (uint64_t)downloadedTotal
 {
-    return self.fStat->downloadedEver;
+    return _fStat.downloaded_ever;
 }
 
 - (uint64_t)uploadedTotal
 {
-    return self.fStat->uploadedEver;
+    return _fStat.uploaded_ever;
 }
 
 - (uint64_t)failedHash
 {
-    return self.fStat->corruptEver;
+    return _fStat.corrupt_ever;
 }
 
 - (void)setGroupValue:(NSInteger)groupValue determinationType:(TorrentDeterminationType)determinationType
@@ -1561,39 +1558,39 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
     return (CGFloat)have / node.size;
 }
 
-- (BOOL)canChangeDownloadCheckForFile:(NSUInteger)index
+- (BOOL)canChangeDownloadChecks
 {
-    NSAssert2(index < self.fileCount, @"Index %lu is greater than file count %lu", index, self.fileCount);
-
-    return [self canChangeDownloadCheckForFiles:[NSIndexSet indexSetWithIndex:index]];
+    return self.fileCount != 1 && !self.complete;
 }
 
 - (BOOL)canChangeDownloadCheckForFiles:(NSIndexSet*)indexSet
 {
-    if (self.fileCount == 1 || self.complete)
+    if ([self canChangeDownloadChecks])
     {
-        return NO;
+        for (NSUInteger index = indexSet.firstIndex; index != NSNotFound; index = [indexSet indexGreaterThanIndex:index])
+        {
+            if (canChangeDownloadCheck(tr_torrentFile(self.fHandle, index)))
+            {
+                return YES;
+            }
+        }
     }
 
-    __block BOOL canChange = NO;
-    [indexSet enumerateIndexesWithOptions:NSEnumerationConcurrent usingBlock:^(NSUInteger index, BOOL* stop) {
-        auto const file = tr_torrentFile(self.fHandle, index);
-        if (file.have < file.length)
-        {
-            canChange = YES;
-            *stop = YES;
-        }
-    }];
-    return canChange;
+    return NO;
 }
 
 - (NSControlStateValue)checkForFiles:(NSIndexSet*)indexSet
 {
+    if (![self canChangeDownloadChecks])
+    {
+        return NSControlStateValueOn;
+    }
+
     BOOL onState = NO, offState = NO;
     for (NSUInteger index = indexSet.firstIndex; index != NSNotFound; index = [indexSet indexGreaterThanIndex:index])
     {
         auto const file = tr_torrentFile(self.fHandle, index);
-        if (file.wanted || ![self canChangeDownloadCheckForFile:index])
+        if (file.wanted || !canChangeDownloadCheck(file))
         {
             onState = YES;
         }
@@ -1619,7 +1616,6 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
     tr_torrentSetFileDLs(self.fHandle, files, count, state != NSControlStateValueOff);
     free(files);
 
-    [self update];
     [NSNotificationCenter.defaultCenter postNotificationName:@"TorrentFileCheckChange" object:self];
 }
 
@@ -1638,60 +1634,71 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
 
 - (BOOL)hasFilePriority:(tr_priority_t)priority forIndexes:(NSIndexSet*)indexSet
 {
-    for (NSUInteger index = indexSet.firstIndex; index != NSNotFound; index = [indexSet indexGreaterThanIndex:index])
+    if ([self canChangeDownloadChecks])
     {
-        if (priority == tr_torrentFile(self.fHandle, index).priority && [self canChangeDownloadCheckForFile:index])
+        for (NSUInteger index = indexSet.firstIndex; index != NSNotFound; index = [indexSet indexGreaterThanIndex:index])
         {
-            return YES;
+            auto const file = tr_torrentFile(self.fHandle, index);
+            if (priority == file.priority && canChangeDownloadCheck(file))
+            {
+                return YES;
+            }
         }
     }
+
     return NO;
 }
 
 - (NSSet*)filePrioritiesForIndexes:(NSIndexSet*)indexSet
 {
-    BOOL low = NO, normal = NO, high = NO;
     NSMutableSet* priorities = [NSMutableSet setWithCapacity:MIN(indexSet.count, 3u)];
 
-    for (NSUInteger index = indexSet.firstIndex; index != NSNotFound; index = [indexSet indexGreaterThanIndex:index])
+    if ([self canChangeDownloadChecks])
     {
-        if (![self canChangeDownloadCheckForFile:index])
-        {
-            continue;
-        }
+        BOOL low = NO, normal = NO, high = NO;
 
-        auto const priority = tr_torrentFile(self.fHandle, index).priority;
-        switch (priority)
+        for (NSUInteger index = indexSet.firstIndex; index != NSNotFound; index = [indexSet indexGreaterThanIndex:index])
         {
-        case TR_PRI_LOW:
-            if (low)
-            {
-                continue;
-            }
-            low = YES;
-            break;
-        case TR_PRI_NORMAL:
-            if (normal)
-            {
-                continue;
-            }
-            normal = YES;
-            break;
-        case TR_PRI_HIGH:
-            if (high)
-            {
-                continue;
-            }
-            high = YES;
-            break;
-        default:
-            NSAssert2(NO, @"Unknown priority %d for file index %ld", priority, index);
-        }
+            auto const file = tr_torrentFile(self.fHandle, index);
 
-        [priorities addObject:@(priority)];
-        if (low && normal && high)
-        {
-            break;
+            if (!canChangeDownloadCheck(file))
+            {
+                continue;
+            }
+
+            auto const priority = file.priority;
+            switch (priority)
+            {
+            case TR_PRI_LOW:
+                if (low)
+                {
+                    continue;
+                }
+                low = YES;
+                break;
+            case TR_PRI_NORMAL:
+                if (normal)
+                {
+                    continue;
+                }
+                normal = YES;
+                break;
+            case TR_PRI_HIGH:
+                if (high)
+                {
+                    continue;
+                }
+                high = YES;
+                break;
+            default:
+                NSAssert2(NO, @"Unknown priority %d for file index %ld", priority, index);
+            }
+
+            [priorities addObject:@(priority)];
+            if (low && normal && high)
+            {
+                break;
+            }
         }
     }
     return priorities;
@@ -1699,19 +1706,19 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
 
 - (NSDate*)dateAdded
 {
-    time_t const date = self.fStat->addedDate;
+    time_t const date = _fStat.added_date;
     return [NSDate dateWithTimeIntervalSince1970:date];
 }
 
 - (NSDate*)dateCompleted
 {
-    time_t const date = self.fStat->doneDate;
+    time_t const date = _fStat.done_date;
     return date != 0 ? [NSDate dateWithTimeIntervalSince1970:date] : nil;
 }
 
 - (NSDate*)dateActivity
 {
-    time_t const date = self.fStat->activityDate;
+    time_t const date = _fStat.activity_date;
     return date != 0 ? [NSDate dateWithTimeIntervalSince1970:date] : nil;
 }
 
@@ -1723,27 +1730,27 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
 
 - (NSInteger)secondsDownloading
 {
-    return self.fStat->secondsDownloading;
+    return _fStat.seconds_downloading;
 }
 
 - (NSInteger)secondsSeeding
 {
-    return self.fStat->secondsSeeding;
+    return _fStat.seconds_seeding;
 }
 
 - (NSInteger)stalledMinutes
 {
-    if (self.fStat->idleSecs == -1)
+    if (_fStat.idle_secs == -1)
     {
         return -1;
     }
 
-    return self.fStat->idleSecs / 60;
+    return _fStat.idle_secs / 60;
 }
 
 - (BOOL)isStalled
 {
-    return self.fStat->isStalled;
+    return _fStat.is_stalled;
 }
 
 - (void)updateTimeMachineExclude
@@ -1821,6 +1828,7 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
     }
 
     _fDefaults = NSUserDefaults.standardUserDefaults;
+    _fStat = tr_stat{};
 
     if (torrentStruct)
     {
@@ -1845,12 +1853,12 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
 
         if (path)
         {
-            loaded = tr_ctorSetMetainfoFromFile(ctor, path.UTF8String, nullptr);
+            loaded = tr_ctorSetMetainfoFromFile(ctor, path.UTF8String);
         }
 
         if (!loaded && magnetAddress)
         {
-            loaded = tr_ctorSetMetainfoFromMagnetLink(ctor, magnetAddress.UTF8String, nullptr);
+            loaded = tr_ctorSetMetainfoFromMagnetLink(ctor, magnetAddress.UTF8String);
         }
 
         if (loaded)
@@ -1867,6 +1875,8 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
     }
 
     _fResumeOnWake = NO;
+    _hashString = @(tr_torrentView(self.fHandle).hash_string);
+    _id = tr_torrentId(self.fHandle);
 
     //don't do after this point - it messes with auto-group functionality
     if (!self.magnet)
@@ -1894,7 +1904,8 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
                                                name:@"GroupValueRemoved"
                                              object:nil];
 
-    [self update];
+    // callers read these before any requested stats arrive
+    _fStat = tr_torrentStat(self.fHandle);
     [self updateTimeMachineExclude];
 
     return self;
@@ -2024,8 +2035,6 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
 
 - (void)completenessChange:(tr_completeness)status wasRunning:(BOOL)wasRunning
 {
-    self.fStat = tr_torrentStat(self.fHandle); //don't call update yet to avoid auto-stop
-
     switch (status)
     {
     case TR_SEED:
@@ -2052,28 +2061,21 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
         break;
     }
 
-    [self update];
-    [self updateTimeMachineExclude];
+    [self setTimeMachineExclude:status == TR_LEECH];
 }
 
 - (void)ratioLimitHit
 {
-    self.fStat = tr_torrentStat(self.fHandle);
-
     [NSNotificationCenter.defaultCenter postNotificationName:@"TorrentFinishedSeeding" object:self];
 }
 
 - (void)idleLimitHit
 {
-    self.fStat = tr_torrentStat(self.fHandle);
-
     [NSNotificationCenter.defaultCenter postNotificationName:@"TorrentFinishedSeeding" object:self];
 }
 
 - (void)metadataRetrieved
 {
-    self.fStat = tr_torrentStat(self.fHandle);
-
     [self createFileList];
 
     /* If the torrent is in no group, or the group was automatically determined based on criteria evaluated
@@ -2085,7 +2087,7 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
     }
 
     //change the location if the group calls for it and it's either not already set or was set automatically before
-    if (((self.fDownloadFolderDetermination == TorrentDeterminationAutomatic) || !tr_torrentGetCurrentDir(self.fHandle)) &&
+    if (((self.fDownloadFolderDetermination == TorrentDeterminationAutomatic) || tr_torrentGetCurrentDir(self.fHandle).empty()) &&
         [GroupsController.groups usesCustomDownloadLocationForIndex:self.groupValue])
     {
         NSString* location = [GroupsController.groups customDownloadLocationForIndex:self.groupValue];
@@ -2155,7 +2157,7 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
 
 - (BOOL)shouldShowEta
 {
-    if (self.fStat->activity == TR_STATUS_DOWNLOAD)
+    if (_fStat.activity == TR_STATUS_DOWNLOAD)
     {
         return YES;
     }
@@ -2168,7 +2170,7 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
         }
 
         //idle: show only if remaining time is less than cap
-        if (self.fStat->etaIdle != TR_ETA_NOT_AVAIL && self.fStat->etaIdle < kETAIdleDisplaySec)
+        if (_fStat.eta_idle != TR_ETA_NOT_AVAIL && _fStat.eta_idle < kETAIdleDisplaySec)
         {
             return YES;
         }
@@ -2179,12 +2181,12 @@ bool trashDataFile(char const* filename, void* /*user_data*/, tr_error* error)
 
 - (NSString*)etaString
 {
-    time_t eta = self.fStat->eta;
+    time_t eta = _fStat.eta;
     // if there's a regular ETA, the torrent isn't idle
     BOOL fromIdle = NO;
     if (eta < 0)
     {
-        eta = self.fStat->etaIdle;
+        eta = _fStat.eta_idle;
         fromIdle = YES;
     }
     // Foundation undocumented behavior: values above INT32_MAX (68 years) are interpreted as negative values by `stringFromTimeInterval` (#3451)

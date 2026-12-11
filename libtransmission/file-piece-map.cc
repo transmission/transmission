@@ -7,17 +7,17 @@
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
+#include <utility> // std::exchange()
 #include <vector>
 
 #include <small/set.hpp>
-
-#include "libtransmission/transmission.h"
 
 #include "libtransmission/bitfield.h"
 #include "libtransmission/block-info.h"
 #include "libtransmission/file-piece-map.h"
 #include "libtransmission/torrent-metainfo.h"
 #include "libtransmission/tr-assert.h"
+#include "libtransmission/types.h"
 
 tr_file_piece_map::tr_file_piece_map(tr_torrent_metainfo const& tm)
 {
@@ -147,35 +147,45 @@ tr_file_piece_map::file_offset_t tr_file_piece_map::file_offset(uint64_t const o
 
 // ---
 
-void tr_file_priorities::set(tr_file_index_t const file, tr_priority_t const new_priority)
+bool tr_file_priorities::set(tr_file_index_t const file, tr_priority_t const new_priority)
 {
+    if (file >= fpm_->file_count())
+    {
+        return false;
+    }
+
     if (std::empty(priorities_))
     {
         if (new_priority == TR_PRI_NORMAL)
         {
-            return;
+            return false;
         }
 
         priorities_.assign(fpm_->file_count(), TR_PRI_NORMAL);
         priorities_.shrink_to_fit();
     }
 
-    priorities_[file] = new_priority;
+    return std::exchange(priorities_[file], new_priority) != new_priority;
 }
 
-void tr_file_priorities::set(tr_file_index_t const* const files, size_t const n, tr_priority_t const new_priority)
+bool tr_file_priorities::set(tr_file_index_t const* const files, size_t const n, tr_priority_t const new_priority)
 {
+    if (std::ranges::any_of(files, files + n, [n_files = fpm_->file_count()](tr_file_index_t file) { return file >= n_files; }))
+    {
+        return false;
+    }
+
+    auto ret = false;
     for (size_t i = 0U; i < n; ++i)
     {
-        set(files[i], new_priority);
+        ret |= set(files[i], new_priority);
     }
+    return ret;
 }
 
 tr_priority_t tr_file_priorities::file_priority(tr_file_index_t const file) const
 {
-    TR_ASSERT(file < fpm_->file_count());
-
-    if (std::empty(priorities_))
+    if (file >= priorities_.size())
     {
         return TR_PRI_NORMAL;
     }
@@ -196,8 +206,9 @@ tr_priority_t tr_file_priorities::piece_priority(tr_piece_index_t const piece) c
     // check the priorities of the files that touch this piece
     if (auto const [begin_file, end_file] = fpm_->file_span_for_piece(piece); end_file <= std::size(priorities_))
     {
-        auto const begin = std::begin(priorities_) + begin_file;
-        auto const end = std::begin(priorities_) + end_file;
+        using diff_type = decltype(priorities_)::difference_type;
+        auto const begin = std::begin(priorities_) + static_cast<diff_type>(begin_file);
+        auto const end = std::begin(priorities_) + static_cast<diff_type>(end_file);
         if (auto const it = std::max_element(begin, end); it != end)
         {
             return *it;
@@ -218,6 +229,11 @@ tr_files_wanted::tr_files_wanted(tr_file_piece_map const* const fpm)
 
 void tr_files_wanted::set(tr_file_index_t const file, bool const wanted)
 {
+    if (file >= fpm_->file_count())
+    {
+        return;
+    }
+
     wanted_.set(file, wanted);
 }
 

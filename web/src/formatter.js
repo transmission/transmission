@@ -195,14 +195,8 @@ export const Formatter = {
     }
 
     let hours = myDate.getHours();
-    let period = 'AM';
-    if (hours > 12) {
-      hours = hours - 12;
-      period = 'PM';
-    }
-    if (hours === 0) {
-      hours = 12;
-    }
+    const period = hours < 12 ? 'AM' : 'PM';
+    hours = hours % 12 || 12;
     if (hours < 10) {
       hours = `0${hours}`;
     }
