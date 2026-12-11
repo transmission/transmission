@@ -9,16 +9,16 @@
     />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <link href="./login.css" rel="stylesheet" />
-    <link href="../images/favicon.ico" rel="icon" />
-    <link href="../images/favicon.png" rel="shortcut icon" />
-    <link rel="apple-touch-icon" href="../images/webclip-icon.png" />
+    <link href="../images/favicon.ico" rel="icon" sizes="16x16 32x32" />
+    <link href="../images/favicon.svg" rel="icon" type="image/svg+xml" />
+    <link href="../images/apple-touch-icon.png" rel="apple-touch-icon" />
     <script type="text/javascript" src="./login.js"></script>
     <title>Log in: Transmission Web Interface</title>
   </head>
   <body>
     <form class="login-form" id="login-form" aria-describedby="login-error">
       <div class="login-heading">
-        <img class="login-heading__icon" src="./icon-large.png" />
+        <img class="login-heading__icon" src="../images/favicon.svg" alt="" />
         <h1 class="login-heading__title">Transmission</h1>
       </div>
 
@@ -28,7 +28,8 @@
           <input
             class="login-field__input"
             id="username"
-            type="username"
+            name="username"
+            type="text"
             placeholder="bramcohen"
             autocomplete="username"
             required
@@ -43,6 +44,7 @@
           <input
             class="login-field__input"
             id="password"
+            name="password"
             type="password"
             placeholder="********"
             autocomplete="current-password"
