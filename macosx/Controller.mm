@@ -1078,7 +1078,7 @@ static void removeKeRangerRansomware()
     }
 
     // clear the badge
-    [self.fBadger updateBadgeWithDownload:0 upload:0];
+    [self.fBadger updateBadgeWithDownload:0 upload:0 downloading:NO];
 
     //save history
     [self updateTorrentHistory];
@@ -2457,6 +2457,7 @@ static void removeKeRangerRansomware()
     CGFloat dlRate = 0.0, ulRate = 0.0;
     BOOL anyCompleted = NO;
     BOOL anyActive = NO;
+    BOOL anyDownloading = NO;
 
     for (Torrent* torrent in self.fTorrents)
     {
@@ -2466,6 +2467,7 @@ static void removeKeRangerRansomware()
 
         anyCompleted |= torrent.finishedSeeding;
         anyActive |= torrent.active && !torrent.stalled && !torrent.error;
+        anyDownloading |= torrent.downloading;
     }
 
     PowerManager.shared.shouldPreventSleep = anyActive && [self.fDefaults boolForKey:@"SleepPrevent"];
@@ -2491,7 +2493,7 @@ static void removeKeRangerRansomware()
     }
 
     //badge dock
-    [self.fBadger updateBadgeWithDownload:dlRate upload:ulRate];
+    [self.fBadger updateBadgeWithDownload:dlRate upload:ulRate downloading:anyDownloading];
 }
 
 #warning can this be removed or refined?

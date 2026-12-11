@@ -135,6 +135,7 @@ extern NSString* const kTorrentDidChangeGroupNotification;
 @property(nonatomic, getter=isActive, readonly) BOOL active;
 /// True if downloading or uploading.
 @property(nonatomic, getter=isTransmitting, readonly) BOOL transmitting;
+@property(nonatomic, getter=isDownloading, readonly) BOOL downloading;
 @property(nonatomic, getter=isSeeding, readonly) BOOL seeding;
 @property(nonatomic, getter=isChecking, readonly) BOOL checking;
 @property(nonatomic, getter=isCheckingWaiting, readonly) BOOL checkingWaiting;
