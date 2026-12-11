@@ -24,6 +24,7 @@ typedef NS_ENUM(NSInteger, ArrowDirection) {
 
 @property(nonatomic) CGFloat fDownloadRate;
 @property(nonatomic) CGFloat fUploadRate;
+@property(nonatomic) BOOL fDownloading;
 
 @end
 
@@ -59,16 +60,17 @@ typedef NS_ENUM(NSInteger, ArrowDirection) {
     return self;
 }
 
-- (BOOL)setRatesWithDownload:(CGFloat)downloadRate upload:(CGFloat)uploadRate
+- (BOOL)setRatesWithDownload:(CGFloat)downloadRate upload:(CGFloat)uploadRate downloading:(BOOL)downloading
 {
     //only needs update if the badges were displayed or are displayed now
-    if (isSpeedEqual(self.fDownloadRate, downloadRate) && isSpeedEqual(self.fUploadRate, uploadRate))
+    if (isSpeedEqual(self.fDownloadRate, downloadRate) && isSpeedEqual(self.fUploadRate, uploadRate) && self.fDownloading == downloading)
     {
         return NO;
     }
 
     self.fDownloadRate = downloadRate;
     self.fUploadRate = uploadRate;
+    self.fDownloading = downloading;
     return YES;
 }
 
@@ -77,7 +79,8 @@ typedef NS_ENUM(NSInteger, ArrowDirection) {
     [NSApp.applicationIconImage drawInRect:rect fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1.0];
 
     BOOL const upload = self.fUploadRate >= 0.1;
-    BOOL const download = self.fDownloadRate >= 0.1;
+    // a zero rate stays badged while downloading: no badge means finished, not stalled
+    BOOL const download = self.fDownloading || self.fDownloadRate >= 0.1;
     CGFloat bottom = 0.0;
     if (download)
     {
