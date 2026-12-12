@@ -638,7 +638,12 @@ void handle_request(struct evhttp_request* req, void* arg)
         return;
     }
 
-    server->login_attempts_ = 0;
+    // Static web files are served without credentials, so reaching this
+    // point does not prove that the client knows the password.
+    if (authorized)
+    {
+        server->login_attempts_ = 0;
+    }
 
     if (tr_strv_starts_with(uri, web_base_path))
     {
