@@ -11,6 +11,9 @@
 
 #include <array>
 #include <cstddef> // size_t
+#include <ctime> // time_t
+#include <functional> // std::less
+#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -151,5 +154,19 @@ public:
     tr_session* const session;
 
     size_t login_attempts_ = 0U;
+
+    // A browser that logged in through the web client's login page.
+    struct WebLogin
+    {
+        // The credentials at login time. The login ends when they change.
+        std::string username;
+        std::string salted_password;
+        time_t expires_at = {};
+    };
+
+    // Keyed by the secret token held in the browser's cookie.
+    // Only used in the session thread.
+    std::map<std::string, WebLogin, std::less<>> web_logins_;
+
     int start_retry_counter = 0;
 };

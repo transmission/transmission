@@ -4,6 +4,7 @@
 
 import { AboutDialog } from './about-dialog.js';
 import { Appearance } from './appearance-settings.js';
+import { AuthManager } from './auth-manager.js';
 import { ContextMenu } from './context-menu.js';
 import { Formatter } from './formatter.js';
 import { Inspector } from './inspector.js';
@@ -126,6 +127,9 @@ export class Transmission extends EventTarget {
           break;
         case 'deselect-all':
           this._deselectAll();
+          break;
+        case 'logout':
+          AuthManager.logOut();
           break;
         case 'move-bottom':
           this._moveBottom();

@@ -3,11 +3,13 @@ set(WEB_SOURCES
     src/action-manager.js
     src/alert-dialog.js
     src/appearance-settings.js
+    src/auth-manager.js
     src/context-menu.js
     src/file-row.js
     src/formatter.js
     src/inspector.js
     src/labels-dialog.js
+    src/login/login.js
     src/main.js
     src/move-dialog.js
     src/notifications.js
@@ -54,6 +56,9 @@ add_custom_command(
         "${CMAKE_CURRENT_BINARY_DIR}/public_html/transmission-app.js"
         "${CMAKE_CURRENT_BINARY_DIR}/public_html/transmission-app.js.LEGAL.txt"
         "${CMAKE_CURRENT_BINARY_DIR}/public_html/transmission-app.js.map"
+        "${CMAKE_CURRENT_BINARY_DIR}/public_html/login/login.js"
+        "${CMAKE_CURRENT_BINARY_DIR}/public_html/login/login.js.LEGAL.txt"
+        "${CMAKE_CURRENT_BINARY_DIR}/public_html/login/login.js.map"
     WORKING_DIRECTORY
         "${CMAKE_CURRENT_BINARY_DIR}"
     COMMAND "${CMAKE_COMMAND}" -E copy
@@ -83,6 +88,9 @@ add_custom_target("${TR_NAME}-web"
         "${CMAKE_CURRENT_BINARY_DIR}/public_html/transmission-app.js"
         "${CMAKE_CURRENT_BINARY_DIR}/public_html/transmission-app.js.LEGAL.txt"
         "${CMAKE_CURRENT_BINARY_DIR}/public_html/transmission-app.js.map"
+        "${CMAKE_CURRENT_BINARY_DIR}/public_html/login/login.js"
+        "${CMAKE_CURRENT_BINARY_DIR}/public_html/login/login.js.LEGAL.txt"
+        "${CMAKE_CURRENT_BINARY_DIR}/public_html/login/login.js.map"
     SOURCES
         ${WEB_SOURCES})
 

@@ -31,6 +31,7 @@
 
 #include <fmt/chrono.h>
 #include <fmt/format.h>
+#include <fmt/ranges.h> // fmt::join
 
 #include <libdeflate.h>
 
@@ -495,7 +496,7 @@ bool is_authorized(tr_rpc_server const* server, char const* auth_header)
     }
 
     // https://datatracker.ietf.org/doc/html/rfc7617
-    // `Basic ${base64(username)}:${base64(password)}`
+    // `Basic ${base64(username:password)}`
 
     auto constexpr Prefix = "Basic "sv;
     auto auth = std::string_view{ auth_header != nullptr ? auth_header : "" };
@@ -512,11 +513,208 @@ bool is_authorized(tr_rpc_server const* server, char const* auth_header)
     return server->username() == username && tr_ssha1_matches(server->settings().salted_password, password);
 }
 
+auto constexpr HttpErrorUnauthorized = 401;
+auto constexpr HttpErrorForbidden = 403;
+
+void reject_failed_login(struct evhttp_request* req, tr_rpc_server* server, char const* remote_host)
+{
+    tr_logAddWarn(
+        fmt::format(fmt::runtime(_("Rejected request from {host} (failed authentication)")), fmt::arg("host", remote_host)));
+
+    if (server->is_anti_brute_force_enabled())
+    {
+        ++server->login_attempts_;
+    }
+
+    send_simple_response(req, HttpErrorUnauthorized);
+}
+
+// --- WEB CLIENT LOGINS
+
+// The web client's login page trades the username and password for a random
+// token in an HttpOnly cookie, so the browser never has to store the password.
+
+auto constexpr WebSessionRelativePath = "session"sv;
+auto constexpr WebLoginLifetimeSecs = time_t{ 7 * 24 * 60 * 60 };
+auto constexpr MaxWebLogins = size_t{ 100U };
+
+// Cookies are shared by every port of a host, so the name includes
+// the port to keep several Transmission daemons from clashing.
+[[nodiscard]] std::string web_login_cookie_name(tr_rpc_server const* server)
+{
+    return fmt::format("transmission-session-{:d}", server->port().host());
+}
+
+void set_web_login_cookie(struct evhttp_request* req, tr_rpc_server const* server, std::string_view token, time_t max_age_secs)
+{
+    // `Path=/` because a reverse proxy may serve us from a path that we don't know about.
+    auto cookie = fmt::format(
+        "{:s}={:s}; Path=/; Max-Age={:d}; HttpOnly; SameSite=Strict",
+        web_login_cookie_name(server),
+        token,
+        max_age_secs);
+
+    auto const* const proto = evhttp_find_header(evhttp_request_get_input_headers(req), "X-Forwarded-Proto");
+    if (proto != nullptr && proto == "https"sv)
+    {
+        cookie += "; Secure";
+    }
+
+    evhttp_add_header(evhttp_request_get_output_headers(req), "Set-Cookie", cookie.c_str());
+}
+
+// Returns the request's unexpired login, or `web_logins_.end()`.
+[[nodiscard]] auto find_web_login(struct evhttp_request* req, tr_rpc_server* server)
+{
+    auto& logins = server->web_logins_;
+
+    auto const* const header = evhttp_find_header(evhttp_request_get_input_headers(req), "Cookie");
+    if (header == nullptr)
+    {
+        return logins.end();
+    }
+
+    auto const name = web_login_cookie_name(server);
+    auto cookies = std::string_view{ header };
+    auto cookie = std::string_view{};
+    while (tr_strv_sep(&cookies, &cookie, ';'))
+    {
+        auto value = tr_strv_strip(cookie);
+        if (tr_strv_sep(&value, '=') != name)
+        {
+            continue;
+        }
+
+        auto const iter = logins.find(value);
+        if (iter == logins.end())
+        {
+            continue;
+        }
+
+        auto const& login = iter->second;
+        if (login.expires_at > tr_time() && login.username == server->username() &&
+            login.salted_password == server->get_salted_password())
+        {
+            return iter;
+        }
+
+        logins.erase(iter);
+    }
+
+    return logins.end();
+}
+
+void renew_web_login(
+    struct evhttp_request* req,
+    tr_rpc_server const* server,
+    std::string_view token,
+    tr_rpc_server::WebLogin& login)
+{
+    login.expires_at = tr_time() + WebLoginLifetimeSecs;
+    set_web_login_cookie(req, server, token, WebLoginLifetimeSecs);
+}
+
+[[nodiscard]] std::string add_web_login(tr_rpc_server* server)
+{
+    auto& logins = server->web_logins_;
+    auto const now = tr_time();
+
+    std::erase_if(logins, [now](auto const& item) { return item.second.expires_at <= now; });
+    if (std::size(logins) >= MaxWebLogins)
+    {
+        logins.erase(std::ranges::min_element(logins, {}, [](auto const& item) { return item.second.expires_at; }));
+    }
+
+    auto token = fmt::format("{:02x}", fmt::join(tr_rand_obj<std::array<uint8_t, 32>>(), ""));
+    logins.insert_or_assign(
+        token,
+        tr_rpc_server::WebLogin{ .username = server->username(),
+                                 .salted_password = server->get_salted_password(),
+                                 .expires_at = now + WebLoginLifetimeSecs });
+    return token;
+}
+
+// GET: is this browser logged in? POST: log in. DELETE: log out.
+//
+// Failures don't send `WWW-Authenticate`, which would
+// make the browser open its own login dialog.
+void handle_web_session(struct evhttp_request* req, tr_rpc_server* server, char const* remote_host)
+{
+    auto* const output_headers = evhttp_request_get_output_headers(req);
+    evhttp_add_header(output_headers, "Cache-Control", "no-store");
+
+    auto const has_password = is_authorized(server, evhttp_find_header(evhttp_request_get_input_headers(req), "Authorization"));
+    auto const login = find_web_login(req, server);
+    auto const has_login = login != std::end(server->web_logins_);
+
+    switch (evhttp_request_get_command(req))
+    {
+    case EVHTTP_REQ_GET:
+        if (!has_password && !has_login)
+        {
+            send_simple_response(req, HttpErrorUnauthorized);
+            return;
+        }
+
+        if (has_login)
+        {
+            renew_web_login(req, server, login->first, login->second);
+        }
+
+        {
+            auto* const body = make_response(
+                req,
+                server,
+                has_login ? R"({"can_log_out":true})"sv : R"({"can_log_out":false})"sv);
+            evhttp_add_header(output_headers, "Content-Type", "application/json; charset=UTF-8");
+            evhttp_send_reply(req, HTTP_OK, "OK", body);
+            evbuffer_free(body);
+        }
+        return;
+
+    case EVHTTP_REQ_POST:
+        if (!has_password)
+        {
+            reject_failed_login(req, server, remote_host);
+            return;
+        }
+
+        server->login_attempts_ = 0;
+
+        if (has_login)
+        {
+            server->web_logins_.erase(login);
+        }
+
+        if (server->is_password_enabled())
+        {
+            set_web_login_cookie(req, server, add_web_login(server), WebLoginLifetimeSecs);
+        }
+
+        evhttp_send_reply(req, HTTP_NOCONTENT, "No Content", nullptr);
+        return;
+
+    case EVHTTP_REQ_DELETE:
+        if (has_login)
+        {
+            server->web_logins_.erase(login);
+        }
+
+        set_web_login_cookie(req, server, {}, 0);
+        evhttp_send_reply(req, HTTP_NOCONTENT, "No Content", nullptr);
+        return;
+
+    default:
+        evhttp_add_header(output_headers, "Allow", "GET, POST, DELETE");
+        send_simple_response(req, HTTP_BADMETHOD);
+        return;
+    }
+}
+
+// ---
+
 void handle_request(struct evhttp_request* req, void* arg)
 {
-    auto constexpr HttpErrorUnauthorized = 401;
-    auto constexpr HttpErrorForbidden = 403;
-
     if (req == nullptr)
     {
         return;
@@ -567,24 +765,6 @@ void handle_request(struct evhttp_request* req, void* arg)
         return;
     }
 
-    if (!is_authorized(server, evhttp_find_header(input_headers, "Authorization")))
-    {
-        tr_logAddWarn(
-            fmt::format(
-                fmt::runtime(_("Rejected request from {host} (failed authentication)")),
-                fmt::arg("host", remote_host)));
-        evhttp_add_header(output_headers, "WWW-Authenticate", "Basic realm=\"" MY_REALM "\"");
-        if (server->is_anti_brute_force_enabled())
-        {
-            ++server->login_attempts_;
-        }
-
-        send_simple_response(req, HttpErrorUnauthorized);
-        return;
-    }
-
-    server->login_attempts_ = 0;
-
     // eg '/transmission/web/' and '/transmission/rpc'
     auto const& base_path = server->url();
     auto const web_base_path = tr_urlbuf{ base_path, TrHttpServerWebRelativePath };
@@ -593,12 +773,58 @@ void handle_request(struct evhttp_request* req, void* arg)
 
     auto const uri = std::string_view{ evhttp_request_get_uri(req) };
 
+    // Handle this redirect before the authorization check so all URLs leading
+    // to the UI get funneled through the login redirect flow
     if (!tr_strv_starts_with(uri, base_path) || uri == deprecated_web_path)
     {
         evhttp_add_header(output_headers, "Location", web_base_path.c_str());
         send_simple_response(req, HTTP_MOVEPERM, nullptr);
+        return;
     }
-    else if (tr_strv_starts_with(uri, web_base_path))
+
+    if (uri == tr_urlbuf{ web_base_path, WebSessionRelativePath }.sv())
+    {
+        handle_web_session(req, server, remote_host);
+        return;
+    }
+
+    auto const has_password = is_authorized(server, evhttp_find_header(input_headers, "Authorization"));
+    auto const login = find_web_login(req, server);
+    auto const has_login = login != std::end(server->web_logins_);
+
+    // The web client's static files are public. They include the login page
+    // and the code that sends logged-out users there.
+    auto const is_public = tr_strv_starts_with(uri, web_base_path);
+
+    if (!is_public && !has_password && !has_login)
+    {
+        // The web client handles this error itself by going to its login page.
+        // Other clients need the header to know that a password is required.
+        auto const* const suppress_dialog = evhttp_find_header(input_headers, "TransmissionRPC-Suppress-Basic-Auth-Popup");
+        if (suppress_dialog == nullptr || suppress_dialog != "true"sv)
+        {
+            evhttp_add_header(output_headers, "WWW-Authenticate", "Basic realm=\"" MY_REALM "\"");
+        }
+
+        reject_failed_login(req, server, remote_host);
+        return;
+    }
+
+    // Keep an open web client logged in. It sends requests every few
+    // seconds, so wait for half of the time to pass before renewing.
+    if (has_login && login->second.expires_at - tr_time() < WebLoginLifetimeSecs / 2)
+    {
+        renew_web_login(req, server, login->first, login->second);
+    }
+
+    // Only the password clears the count. A public file doesn't need one, and an
+    // open web client would keep clearing it while someone else guesses passwords.
+    if (has_password)
+    {
+        server->login_attempts_ = 0;
+    }
+
+    if (tr_strv_starts_with(uri, web_base_path))
     {
         handle_web_client(req, server);
     }
@@ -793,7 +1019,7 @@ void start_server(tr_rpc_server* server)
     auto* const base = server->session->event_base();
     auto* const httpd = evhttp_new(base);
 
-    evhttp_set_allowed_methods(httpd, EVHTTP_REQ_GET | EVHTTP_REQ_POST | EVHTTP_REQ_OPTIONS);
+    evhttp_set_allowed_methods(httpd, EVHTTP_REQ_GET | EVHTTP_REQ_POST | EVHTTP_REQ_DELETE | EVHTTP_REQ_OPTIONS);
 
     auto const address = server->get_bind_address();
     auto const port = server->port();

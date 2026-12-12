@@ -2,6 +2,7 @@
    It may be used under GPLv2 (SPDX: GPL-2.0-only).
    License text can be found in the licenses/ folder. */
 
+import { AuthManager } from './auth-manager.js';
 import { AlertDialog } from './alert-dialog.js';
 
 export const RPC = {
@@ -47,6 +48,8 @@ export class Remote {
     headers.append('cache-control', 'no-cache');
     headers.append('content-type', 'application/json');
     headers.append('pragma', 'no-cache');
+    // We handle 401 below, so keep the browser from opening its login dialog.
+    headers.append('TransmissionRPC-Suppress-Basic-Auth-Popup', 'true');
     if (this._session_id) {
       headers.append(Remote._SessionHeader, this._session_id);
     }
@@ -64,6 +67,12 @@ export class Remote {
             const error = new Error(Remote._SessionHeader);
             error.header = response.headers.get(Remote._SessionHeader);
             throw error;
+          }
+          case 401: {
+            // The login expired, or it ended because the server was restarted or
+            // given a new password.
+            AuthManager.redirectToLogin();
+            return null;
           }
           case 204:
             return null;
