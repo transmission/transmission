@@ -126,6 +126,22 @@ test.describe('Authentication', () => {
     },
   );
 
+  test(
+    'Login form accepts credentials with non-ASCII characters',
+    { tag: '@skip-server' },
+    async ({ page }) => {
+      const nonAsciiCredentials = { password: 'pâss€', username: 'üser' };
+      const cleanup = await launchTransmissionDaemon(nonAsciiCredentials);
+      try {
+        await page.goto('/transmission/web/login/index.html');
+        await fillLoginForm(page, nonAsciiCredentials);
+        await expect(page).toHaveURL(/\/transmission\/web\/$/);
+      } finally {
+        await cleanup();
+      }
+    },
+  );
+
   test('Logout button works', async ({ page }) => {
     await page.goto('/transmission/web/login/index.html');
 

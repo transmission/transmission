@@ -11,9 +11,11 @@ export const AuthManager = {
     // Transmission can be configured without authentication. We cannot assume
     // that absence of stored credentials indicates absence of authorization.
     if (credentials) {
-      const encodedCredentials = btoa(
+      // btoa() only accepts Latin-1, and the server compares UTF-8 bytes.
+      const utf8 = new TextEncoder().encode(
         `${credentials.username}:${credentials.password}`,
       );
+      const encodedCredentials = btoa(String.fromCodePoint(...utf8));
       headers.append('Authorization', `Basic ${encodedCredentials}`);
     }
     // This prevents the server from forcing a basic auth dialog upon us if our
