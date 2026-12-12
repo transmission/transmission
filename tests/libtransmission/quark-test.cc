@@ -32,3 +32,13 @@ TEST_F(QuarkTest, newQuarkByStringView)
     auto const q = tr_quark_new(UniqueString);
     EXPECT_EQ(UniqueString, tr_quark_get_string_view(q));
 }
+
+TEST_F(QuarkTest, cumulativePeerByteQuarksExist)
+{
+    for (auto const& name : { "bytes_total_to_peer"sv, "bytes_total_to_client"sv })
+    {
+        auto const q = tr_quark_lookup(name);
+        ASSERT_TRUE(q.has_value()) << name;
+        EXPECT_EQ(name, tr_quark_get_string_view(*q));
+    }
+}
