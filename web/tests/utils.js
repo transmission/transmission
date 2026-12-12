@@ -2,6 +2,8 @@
 /// <reference types="node" />
 /// <reference lib="es2024" />
 
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import child_process from 'node:child_process';
 
@@ -12,12 +14,18 @@ import child_process from 'node:child_process';
  * @param {{username: string; password: string} | null} credentials The
  * credentials the server will expect. If null, the server will be
  * unauthenticated.
+ * @param {Record<string, unknown>?} settings Extra `settings.json` entries
  *
  * @returns {Promise<() => Promise<number>>} A function that shuts down the
  * server.
  */
-export const launchTransmissionDaemon = async (credentials) => {
-  const args = ['-f'];
+export const launchTransmissionDaemon = async (credentials, settings = {}) => {
+  const configDir = fs.mkdtempSync(path.join(os.tmpdir(), 'transmission-'));
+  fs.writeFileSync(
+    path.join(configDir, 'settings.json'),
+    JSON.stringify(settings),
+  );
+  const args = ['-f', '-g', configDir];
   if (credentials === null) {
     args.push('-T');
   } else {
@@ -75,6 +83,8 @@ export const launchTransmissionDaemon = async (credentials) => {
   });
   return async () => {
     child.kill();
-    return await closeP;
+    const code = await closeP;
+    fs.rmSync(configDir, { force: true, recursive: true });
+    return code;
   };
 };

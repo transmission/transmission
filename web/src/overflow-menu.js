@@ -437,7 +437,7 @@ export class OverflowMenu extends EventTarget {
       actions[action_name] = make_button(section, text, action_name, on_click);
     }
 
-    if (AuthManager.loadCredentials() !== null) {
+    if (AuthManager.canLogOut) {
       const divider = document.createElement('hr');
       section.append(divider);
       const logoutText = this.action_manager.text('logout');

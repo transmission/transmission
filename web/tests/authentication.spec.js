@@ -26,6 +26,12 @@ test.describe('Authentication', () => {
     await page.getByTestId('log in').click();
   };
 
+  /** @param {import('@playwright/test').BrowserContext} context */
+  const getLoginCookie = async (context) => {
+    const cookies = await context.cookies();
+    return cookies.find(({ name }) => name.startsWith('transmission-session-'));
+  };
+
   {
     let cleanup = null;
 
@@ -136,6 +142,97 @@ test.describe('Authentication', () => {
         await page.goto('/transmission/web/login/index.html');
         await fillLoginForm(page, nonAsciiCredentials);
         await expect(page).toHaveURL(/\/transmission\/web\/$/);
+      } finally {
+        await cleanup();
+      }
+    },
+  );
+
+  test('The browser only keeps a cookie that scripts cannot read', async ({
+    context,
+    page,
+  }) => {
+    await page.goto('/transmission/web/login/index.html');
+    await fillLoginForm(page);
+    await expect(page).toHaveURL(/\/transmission\/web\/$/);
+
+    const stored = await page.evaluate(() =>
+      JSON.stringify([{ ...localStorage }, { ...sessionStorage }]),
+    );
+    expect(stored).not.toContain(credentials.password);
+
+    const cookie = await getLoginCookie(context);
+    expect(cookie).toMatchObject({ httpOnly: true, sameSite: 'Strict' });
+    expect(cookie.value).toMatch(/^[\da-f]{64}$/);
+  });
+
+  test('Logging out ends the login on the server', async ({
+    context,
+    page,
+    playwright,
+    baseURL,
+  }) => {
+    await page.goto('/transmission/web/login/index.html');
+    await fillLoginForm(page);
+    await expect(page).toHaveURL(/\/transmission\/web\/$/);
+
+    const { name, value } = await getLoginCookie(context);
+    const other = await playwright.request.newContext({
+      baseURL,
+      extraHTTPHeaders: { Cookie: `${name}=${value}` },
+    });
+    const sessionStatus = async () => {
+      const response = await other.get('/transmission/web/session');
+      return response.status();
+    };
+    expect(await sessionStatus()).toBe(200);
+
+    await page.getByTestId('overflow-menu').click();
+    await page.getByTestId('logout').click();
+    await expect(page).toHaveURL(/\/transmission\/web\/login\/index.html$/);
+
+    expect(await sessionStatus()).toBe(401);
+    const rpcResponse = await other.post('/transmission/rpc');
+    expect(rpcResponse.status()).toBe(401);
+  });
+
+  test('RPC clients can still use basic auth', async ({ request }) => {
+    const denied = await request.post('/transmission/rpc');
+    expect(denied.status()).toBe(401);
+    expect(denied.headers()['www-authenticate']).toContain('Basic');
+
+    const { username, password } = credentials;
+    const basic = Buffer.from(`${username}:${password}`).toString('base64');
+    const allowed = await request.post('/transmission/rpc', {
+      headers: { Authorization: `Basic ${basic}` },
+    });
+    // 409 is how the server hands out its CSRF token
+    expect(allowed.status()).toBe(409);
+    expect(allowed.headers()['set-cookie']).toBeUndefined();
+  });
+
+  test(
+    'Loading web pages does not reset the failed login count',
+    { tag: '@skip-server' },
+    async ({ page, request }) => {
+      const cleanup = await launchTransmissionDaemon(credentials, {
+        'anti-brute-force-enabled': true,
+        'anti-brute-force-threshold': 3,
+      });
+      try {
+        await page.goto('/transmission/web/login/index.html');
+        for (let i = 0; i < 3; ++i) {
+          await fillLoginForm(page, { password: 'hunter2' });
+          await expect(page.getByTestId('login-error')).toHaveText(
+            'The username or password you entered is incorrect.',
+          );
+          const file = await request.get('/transmission/web/login/login.css');
+          expect(file.status()).toBe(i < 2 ? 200 : 403);
+        }
+        await fillLoginForm(page);
+        await expect(page.getByTestId('login-error')).toContainText(
+          'Too many failed logins.',
+        );
       } finally {
         await cleanup();
       }

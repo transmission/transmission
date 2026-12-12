@@ -4,7 +4,6 @@
 
 import { AuthManager } from './auth-manager.js';
 import { AlertDialog } from './alert-dialog.js';
-import { getAppRoot } from './utils.js';
 
 export const RPC = {
   _DaemonVersion: 'version',
@@ -15,7 +14,7 @@ export const RPC = {
   _QueueMoveDown: 'queue_move_down',
   _QueueMoveTop: 'queue_move_top',
   _QueueMoveUp: 'queue_move_up',
-  _Root: new URL(`${getAppRoot()}/../rpc`, globalThis.location.href).pathname,
+  _Root: '../rpc',
   _TurtleDownSpeedLimit: 'alt_speed_down',
   _TurtleState: 'alt_speed_enabled',
   _TurtleUpSpeedLimit: 'alt_speed_up',
@@ -49,9 +48,8 @@ export class Remote {
     headers.append('cache-control', 'no-cache');
     headers.append('content-type', 'application/json');
     headers.append('pragma', 'no-cache');
-
-    AuthManager.addAuthHeaders(headers);
-
+    // We handle 401 below, so keep the browser from opening its login dialog.
+    headers.append('TransmissionRPC-Suppress-Basic-Auth-Popup', 'true');
     if (this._session_id) {
       headers.append(Remote._SessionHeader, this._session_id);
     }
@@ -71,8 +69,8 @@ export class Remote {
             throw error;
           }
           case 401: {
-            // Even though we checked credentials on boot, the user may have
-            // reconfigured transmission with different credentials.
+            // The login expired, or it ended because the server was restarted or
+            // given a new password.
             AuthManager.redirectToLogin();
             return null;
           }

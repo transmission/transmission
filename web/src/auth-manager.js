@@ -1,94 +1,68 @@
 import { getAppRoot } from './utils.js';
 
-const localStorageKey = 'credentials';
+// The server keeps track of who is logged in and gives the browser a cookie
+// that scripts can't read. The password is never stored here.
+const fetchSession = (options) =>
+  fetch(`${getAppRoot()}/session`, { cache: 'no-store', ...options });
+
+const unexpectedResponse = (response) =>
+  new Error(`Unexpected response from the session check: ${response.status}`);
 
 export const AuthManager = {
   /**
-   * Given draft headers for a request, adds the headers for authorization.
-   * @param {Headers} headers
+   * False when there is no login to end, e.g. if the server doesn't require a
+   * password. Set by `isLoggedIn()`.
    */
-  addAuthHeaders(headers, credentials = this.loadCredentials()) {
-    // Transmission can be configured without authentication. We cannot assume
-    // that absence of stored credentials indicates absence of authorization.
-    if (credentials) {
-      // btoa() only accepts Latin-1, and the server compares UTF-8 bytes.
-      const utf8 = new TextEncoder().encode(
-        `${credentials.username}:${credentials.password}`,
-      );
-      const encodedCredentials = btoa(String.fromCodePoint(...utf8));
-      headers.append('Authorization', `Basic ${encodedCredentials}`);
+  canLogOut: false,
+
+  /**
+   * @return {Promise<boolean>} true if the server accepts our requests
+   */
+  async isLoggedIn() {
+    const response = await fetchSession();
+    if (response.status === 401) {
+      return false;
     }
-    // This prevents the server from forcing a basic auth dialog upon us if our
-    // credentials are invalidated out from underneath us.
-    headers.append('TransmissionRPC-Suppress-Basic-Auth-Popup', 'true');
+    if (!response.ok) {
+      throw unexpectedResponse(response);
+    }
+    const { can_log_out } = await response.json();
+    this.canLogOut = can_log_out;
+    return true;
   },
 
   /**
-   * Purges the stored credentials
+   * @param {string} username
+   * @param {string} password
+   * @return {Promise<'ok' | 'incorrect' | 'blocked'>}
    */
-  clearCredentials() {
-    localStorage.removeItem(localStorageKey);
+  async logIn(username, password) {
+    // btoa() only accepts Latin-1, and the server compares UTF-8 bytes.
+    const utf8 = new TextEncoder().encode(`${username}:${password}`);
+    const response = await fetchSession({
+      headers: {
+        Authorization: `Basic ${btoa(String.fromCodePoint(...utf8))}`,
+      },
+      method: 'POST',
+    });
+    if (response.ok) {
+      return 'ok';
+    }
+    if (response.status === 401) {
+      return 'incorrect';
+    }
+    if (response.status === 403) {
+      return 'blocked';
+    }
+    throw unexpectedResponse(response);
   },
 
-  /**
-   * Retrieves the stored credentials
-   * @return {{username: string; password: string; createdAt: Date} | null}
-   */
-  loadCredentials() {
-    const credentialsJsor = localStorage.getItem(localStorageKey);
-    if (credentialsJsor === null) {
-      return null;
-    }
-    const credentials = JSON.parse(credentialsJsor);
-    credentials.createdAt = new Date(credentials.createdAt);
-    return credentials;
+  async logOut() {
+    await fetchSession({ method: 'DELETE' });
+    this.redirectToLogin();
   },
 
   redirectToLogin() {
     globalThis.location.href = `${getAppRoot()}/login/index.html`;
-  },
-
-  /**
-   * Stores the supplied credentials
-   * @param {string} username
-   * @param {string} password
-   */
-  storeCredentials(username, password) {
-    localStorage.setItem(
-      localStorageKey,
-      JSON.stringify({
-        createdAt: new Date().toISOString(),
-        password,
-        username,
-      }),
-    );
-  },
-
-  /**
-   * Makes a test HTTP request to confirm the supplied credentials are valid
-   * @param {{username: string, password: string} | null} credentials
-   * @return {Promise<boolean>}
-   */
-  async testCredentials(RPC, credentials) {
-    const headers = new Headers();
-    this.addAuthHeaders(headers, credentials);
-    // Issue an empty bodied no-op request to the RPC endpoint to see if our
-    // credentials (or lack thereof) are valid
-    const response = await fetch(RPC._Root, {
-      headers,
-      method: 'POST',
-    });
-
-    if (response.status === 401) {
-      return false;
-      // RPC endpoint returns 409 if session id isn't established yet. But we are
-      // actually authenticated.
-    } else if (response.status !== 204 && response.status !== 409) {
-      throw new Error(
-        `Unexpected response from RPC auth check: ${response.status}`,
-      );
-    }
-
-    return true;
   },
 };

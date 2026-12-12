@@ -129,7 +129,7 @@ export class Transmission extends EventTarget {
           this._deselectAll();
           break;
         case 'logout':
-          this._logout();
+          AuthManager.logOut();
           break;
         case 'move-bottom':
           this._moveBottom();
@@ -1146,12 +1146,6 @@ TODO: fix this when notifications get fixed
   }
   changeFileCommand(torrentId, rowIndices, command) {
     this.remote.changeFileCommand(torrentId, rowIndices, command);
-  }
-
-  // eslint-disable-next-line class-methods-use-this
-  _logout() {
-    AuthManager.clearCredentials();
-    AuthManager.redirectToLogin();
   }
 
   // Queue
