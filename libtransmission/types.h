@@ -429,6 +429,10 @@ struct tr_peer_stat
     size_t bytes_to_peer = {};
     size_t bytes_to_client = {};
 
+    // cumulative, connection-scoped versions of the two windowed fields above
+    size_t bytes_total_to_peer = {};
+    size_t bytes_total_to_client = {};
+
     tr_peer_id_t peer_id = {};
 
     float progress = {};

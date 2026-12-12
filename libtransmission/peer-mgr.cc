@@ -2005,6 +2005,9 @@ namespace peer_stat_helpers
     stats.bytes_to_peer = peer->bytes_sent_to_peer.count(now, CancelHistorySec);
     stats.bytes_to_client = peer->bytes_sent_to_client.count(now, CancelHistorySec);
 
+    stats.bytes_total_to_peer = peer->bytes_total_sent_to_peer;
+    stats.bytes_total_to_client = peer->bytes_total_sent_to_client;
+
     stats.active_reqs_to_peer = peer->active_req_count(tr_direction::ClientToPeer);
     stats.active_reqs_to_client = peer->active_req_count(tr_direction::PeerToClient);
 
