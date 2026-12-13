@@ -77,6 +77,11 @@ auto startedTimesText(uint64_t n)
 
 bool StatsDialog::Impl::updateStats()
 {
+    if (core_->get_session() == nullptr)
+    {
+        return false;
+    }
+
     auto stats = tr_sessionGetStats(core_->get_session());
     setLabel(one_up_lb_, tr_strlsize(stats.uploadedBytes));
     setLabel(one_down_lb_, tr_strlsize(stats.downloadedBytes));
@@ -117,7 +122,7 @@ void StatsDialog::Impl::dialogResponse(int response)
         w->signal_response().connect(
             [this, w](int inner_response) mutable
             {
-                if (inner_response == TR_RESPONSE_RESET)
+                if (inner_response == TR_RESPONSE_RESET && core_->get_session() != nullptr)
                 {
                     tr_sessionClearStats(core_->get_session());
                     updateStats();
