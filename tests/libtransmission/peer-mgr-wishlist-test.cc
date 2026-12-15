@@ -1498,6 +1498,32 @@ TEST_F(PeerMgrWishlistTest, settingSequentialDownloadResortsCandidates)
     }
 }
 
+TEST_F(PeerMgrWishlistTest, settingSequentialDownloadUpdatesCompletionPreference)
+{
+    auto mediator = MockMediator{};
+    mediator.block_span_[0] = { .begin = 0, .end = 2 };
+    mediator.block_span_[1] = { .begin = 2, .end = 4 };
+    mediator.piece_replication_ = { { 0, 1 }, { 1, 1 } };
+    mediator.client_wants_piece_ = { 0, 1 };
+    mediator.client_has_block_.insert(2);
+
+    auto wishlist = Wishlist{ mediator };
+    auto const next_block = [&wishlist]()
+    {
+        return wishlist.next(1, PeerHasAllPieces).at(0).begin;
+    };
+
+    EXPECT_EQ(3U, next_block());
+
+    mediator.is_sequential_download_ = true;
+    wishlist.on_sequential_download_changed();
+    EXPECT_EQ(0U, next_block());
+
+    mediator.is_sequential_download_ = false;
+    wishlist.on_sequential_download_changed();
+    EXPECT_EQ(3U, next_block());
+}
+
 TEST_F(PeerMgrWishlistTest, sequentialDownloadFromPieceResortsCandidates)
 {
     auto const get_spans = [](size_t n_wanted)
