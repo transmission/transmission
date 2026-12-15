@@ -283,6 +283,34 @@ bool tr_torrentUsesSessionLimits(tr_torrent const* tor)
     return tor->uses_session_limits();
 }
 
+// --- Sequential Download
+
+bool tr_torrentGetSequentialDownload(tr_torrent const* tor)
+{
+    tr_return_val_if_fail(tr_isTorrent(tor), false);
+
+    auto const lock = tor->unique_lock();
+    return tor->is_sequential_download();
+}
+
+void tr_torrentSetSequentialDownload(tr_torrent* tor, bool enabled)
+{
+    tr_return_if_fail(tr_isTorrent(tor));
+
+    auto* const session = tor->session;
+    session->run_in_session_thread(
+        [session, id = tor->id(), enabled]()
+        {
+            auto const lock = session->unique_lock();
+            if (auto* const torrent = session->torrents().get(id);
+                torrent != nullptr && torrent->is_sequential_download() != enabled)
+            {
+                torrent->set_sequential_download(enabled);
+                session->rpcNotify(TR_RPC_TORRENT_CHANGED, id);
+            }
+        });
+}
+
 // --- Download Ratio
 
 void tr_torrentSetRatioMode(tr_torrent* const tor, tr_ratiolimit mode)
