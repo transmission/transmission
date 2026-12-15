@@ -193,6 +193,7 @@ namespace set_metadata_piece_helpers
         {
             webseed_vec.emplace_back(tm.webseed(i));
         }
+        top.try_emplace(TR_KEY_url_list, std::move(webseed_vec));
     }
 
     return top;
