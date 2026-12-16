@@ -116,7 +116,7 @@ std::optional<std::locale> tr_locale_set_global(std::locale const& locale) noexc
 
 uint64_t tr_time_msec()
 {
-    return std::chrono::system_clock::now().time_since_epoch() / 1ms;
+    return std::chrono::steady_clock::now().time_since_epoch() / 1ms;
 }
 
 // ---
