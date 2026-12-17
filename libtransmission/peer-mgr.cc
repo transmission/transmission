@@ -445,6 +445,11 @@ public:
             return tor_.sequential_download_from_piece();
         }
 
+        [[nodiscard]] tr_bitfield sequential_edge_pieces() const override
+        {
+            return tor_.sequential_edge_pieces();
+        }
+
         [[nodiscard]] size_t count_piece_replication(tr_piece_index_t const piece) const override
         {
             auto const op = [piece](size_t acc, auto const& peer)

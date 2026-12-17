@@ -324,6 +324,30 @@ TEST_F(FilePieceMapTest, priorityBounds)
     EXPECT_EQ(TR_PRI_LOW, file_priorities.file_priority(2U));
 }
 
+TEST_F(FilePieceMapTest, sequentialEdgesCoverBothEndsOfEachWantedFile)
+{
+    static constexpr auto PieceSize = uint32_t{ 256 * 1024 };
+    static constexpr auto Sizes = std::array<uint64_t, 3>{ 120U * PieceSize, 99U * PieceSize + TrBlockSize, 0U };
+    auto const blocks = tr_block_info{ Sizes[0] + Sizes[1], PieceSize };
+    auto const fpm = tr_file_piece_map{ blocks, std::data(Sizes), std::size(Sizes) };
+    auto wanted = tr_files_wanted{ &fpm };
+
+    auto edges = wanted.sequential_edge_pieces(blocks);
+    EXPECT_EQ(7U, edges.count());
+    for (auto const piece : { 0U, 1U, 118U, 119U, 120U, 218U, 219U })
+    {
+        EXPECT_TRUE(edges.test(piece)) << piece;
+    }
+
+    // The short final piece alone cannot cover the last 1% of the second file.
+    wanted.set(0U, false);
+    edges = wanted.sequential_edge_pieces(blocks);
+    EXPECT_EQ(3U, edges.count());
+    EXPECT_TRUE(edges.test(120U));
+    EXPECT_TRUE(edges.test(218U));
+    EXPECT_TRUE(edges.test(219U));
+}
+
 TEST_F(FilePieceMapTest, wanted)
 {
     auto const fpm = tr_file_piece_map{ block_info_, std::data(FileSizes), std::size(FileSizes) };

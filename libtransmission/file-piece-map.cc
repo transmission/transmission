@@ -255,3 +255,23 @@ bool tr_files_wanted::piece_wanted(tr_piece_index_t const piece) const
     auto const [begin, end] = fpm_->file_span_for_piece(piece);
     return wanted_.count(begin, end) != 0U;
 }
+
+tr_bitfield tr_files_wanted::sequential_edge_pieces(tr_block_info const& block_info) const
+{
+    auto pieces = tr_bitfield{ block_info.piece_count() };
+    for (tr_file_index_t file = 0; file < fpm_->file_count(); ++file)
+    {
+        auto const [begin, end] = fpm_->byte_span_for_file(file);
+        if (!file_wanted(file) || begin == end)
+        {
+            continue;
+        }
+
+        // Take 1% in bytes so a short last piece cannot truncate the window.
+        auto const size = end - begin;
+        auto const edge_bytes = size / 100U + (size % 100U != 0U);
+        pieces.set_span(block_info.byte_loc(begin).piece, block_info.byte_loc(begin + edge_bytes - 1U).piece + 1U);
+        pieces.set_span(block_info.byte_loc(end - edge_bytes).piece, block_info.byte_loc(end - 1U).piece + 1U);
+    }
+    return pieces;
+}

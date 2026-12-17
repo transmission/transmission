@@ -411,6 +411,11 @@ struct tr_torrent
         return files_wanted_.file_wanted(file);
     }
 
+    [[nodiscard]] tr_bitfield sequential_edge_pieces() const
+    {
+        return files_wanted_.sequential_edge_pieces(block_info());
+    }
+
     void init_files_wanted(tr_file_index_t const* files, size_t n_files, bool wanted)
     {
         set_files_wanted(files, n_files, wanted, /*is_bootstrapping*/ true);

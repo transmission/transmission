@@ -114,6 +114,7 @@ public:
     }
 
     [[nodiscard]] bool piece_wanted(tr_piece_index_t piece) const;
+    [[nodiscard]] tr_bitfield sequential_edge_pieces(tr_block_info const& block_info) const;
 
 private:
     tr_file_piece_map const* fpm_;
