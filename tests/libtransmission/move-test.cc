@@ -4,10 +4,14 @@
 // License text can be found in the licenses/ folder.
 
 #include <algorithm>
+#include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -195,5 +199,119 @@ TEST_F(MoveTest, setLocation)
     // cleanup
     tr_torrentRemove(tor, true);
 }
+
+// The target folder already links to the torrent's data,
+// e.g. a media library that links into the download folder.
+// Moving the torrent there must keep its data reachable from the target folder.
+enum class LinkKind : uint8_t
+{
+    SymlinkToFile,
+    HardlinkToFile,
+    SymlinkToFolder
+};
+
+class MoveOntoLinkTest
+    : public SessionTest
+    , public ::testing::WithParamInterface<LinkKind>
+{
+protected:
+    // Returns an error if this filesystem cannot make the link.
+    static std::error_code makeLink(LinkKind const kind, std::filesystem::path const& target, std::filesystem::path const& link)
+    {
+        auto ec = std::error_code{};
+        std::filesystem::create_directories(link.parent_path(), ec);
+        if (kind == LinkKind::HardlinkToFile)
+        {
+            std::filesystem::create_hard_link(target, link, ec);
+            // some filesystems silently make a copy instead
+            if (!ec && std::filesystem::hard_link_count(link, ec) < 2U)
+            {
+                ec = std::make_error_code(std::errc::operation_not_supported);
+            }
+        }
+        else if (!ec)
+        {
+            std::filesystem::create_symlink(target, link, ec);
+        }
+        return ec;
+    }
+};
+
+TEST_P(MoveOntoLinkTest, keepsDataReachable)
+{
+    auto const kind = GetParam();
+    auto const target_dir = tr_pathbuf{ session_->configDir(), "/target"sv };
+
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    blockingTorrentVerify(tor);
+    EXPECT_EQ(0, tr_torrentStat(tor).left_until_done);
+
+    auto const old_dir = std::string{ tr_sessionGetDownloadDir(session_) };
+    auto links = std::vector<std::pair<std::filesystem::path, std::filesystem::path>>{};
+    if (kind == LinkKind::SymlinkToFolder)
+    {
+        auto const name = std::string{ tr_torrentName(tor) };
+        links.emplace_back(old_dir + '/' + name, std::string{ target_dir } + '/' + name);
+    }
+    else
+    {
+        for (tr_file_index_t i = 0, n = tr_torrentFileCount(tor); i < n; ++i)
+        {
+            auto const name = std::string{ tr_torrentFile(tor, i).name };
+            links.emplace_back(old_dir + '/' + name, std::string{ target_dir } + '/' + name);
+        }
+    }
+    for (auto const& [target, link] : links)
+    {
+        if (auto const ec = makeLink(kind, target, link); ec)
+        {
+            tr_torrentRemove(tor, true);
+            GTEST_SKIP() << "cannot create link: " << ec.message();
+        }
+    }
+
+    auto state = -1;
+    tr_torrentSetLocation(tor, target_dir, true, &state);
+    EXPECT_TRUE(waitFor([&state]() { return state == TR_LOC_DONE; }, MaxWaitMsec));
+    EXPECT_EQ(TR_LOC_DONE, state);
+
+    // the files are found through the target folder...
+    sync();
+    for (tr_file_index_t i = 0, n = tr_torrentFileCount(tor); i < n; ++i)
+    {
+        auto const expected = tr_pathbuf{ target_dir, '/', tr_torrentFile(tor, i).name };
+        EXPECT_EQ(expected, tr_torrentFindFile(tor, i));
+        EXPECT_FALSE(std::filesystem::is_symlink(std::filesystem::path{ std::string{ expected } }));
+    }
+
+    // ...nothing was stashed away in a temporary folder...
+    for (auto const& entry : std::filesystem::directory_iterator{ old_dir })
+    {
+        EXPECT_EQ(std::string::npos, entry.path().filename().string().find("__")) << entry.path();
+    }
+
+    // ...and their contents are intact
+    blockingTorrentVerify(tor);
+    EXPECT_EQ(0, tr_torrentStat(tor).left_until_done);
+
+    tr_torrentRemove(tor, true);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    MoveOntoLink,
+    MoveOntoLinkTest,
+    ::testing::Values(LinkKind::SymlinkToFile, LinkKind::HardlinkToFile, LinkKind::SymlinkToFolder),
+    [](auto const& param_info)
+    {
+        switch (param_info.param)
+        {
+        case LinkKind::SymlinkToFile:
+            return "SymlinkToFile"s;
+        case LinkKind::HardlinkToFile:
+            return "HardlinkToFile"s;
+        default:
+            return "SymlinkToFolder"s;
+        }
+    });
 
 } // namespace tr::test
