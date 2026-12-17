@@ -120,7 +120,7 @@
                                         <action selector="setPriority:" target="-2" id="57"/>
                                     </connections>
                                 </popUpButton>
-                                <button toolTip="Favors the first and last pieces of the torrent, then the remaining pieces in order." horizontalHuggingPriority="1000" horizontalCompressionResistancePriority="1000" translatesAutoresizingMaskIntoConstraints="NO" id="H3n-Bp-9xS">
+                                <button toolTip="Favors the first and last 1% of each selected file, rounded to whole pieces." horizontalHuggingPriority="1000" horizontalCompressionResistancePriority="1000" translatesAutoresizingMaskIntoConstraints="NO" id="H3n-Bp-9xS">
                                     <rect key="frame" x="-1" y="114" width="151" height="16"/>
                                     <buttonCell key="cell" type="check" title="Download sequentially" bezelStyle="regularSquare" imagePosition="left" alignment="left" controlSize="small" enabled="NO" allowsMixedState="YES" inset="2" id="G4e-3c-VmK">
                                         <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
