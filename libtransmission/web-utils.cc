@@ -343,11 +343,18 @@ std::optional<tr_url_parsed_t> tr_urlParse(std::string_view url)
         parsed.authority = url.substr(0, pos);
         url = pos == std::string_view::npos ? ""sv : url.substr(pos);
 
+        // Skip the optional userinfo before parsing the host and port.
+        auto remain = parsed.authority;
+        auto const userinfo_end = remain.rfind('@');
+        if (userinfo_end != std::string_view::npos)
+        {
+            remain.remove_prefix(userinfo_end + 1);
+        }
+
         // A host identified by an Internet Protocol literal address, version 6
         // [RFC3513] or later, is distinguished by enclosing the IP literal
         // within square brackets ("[" and "]").  This is the only place where
         // square bracket characters are allowed in the URI syntax.
-        auto remain = parsed.authority;
         if (tr_strv_starts_with(remain, '['))
         {
             pos = remain.find(']');
@@ -370,6 +377,11 @@ std::optional<tr_url_parsed_t> tr_urlParse(std::string_view url)
             pos = remain.find(':');
             parsed.host = remain.substr(0, pos);
             remain.remove_prefix(std::size(parsed.host));
+        }
+
+        if (userinfo_end != std::string_view::npos && std::empty(parsed.host))
+        {
+            return std::nullopt;
         }
 
         if (std::empty(remain))
