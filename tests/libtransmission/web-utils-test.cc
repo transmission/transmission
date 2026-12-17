@@ -29,6 +29,7 @@ TEST_F(WebUtilsTest, urlParse)
     auto parsed = tr_urlParse(url);
     EXPECT_TRUE(parsed);
     EXPECT_EQ("http"sv, parsed->scheme);
+    EXPECT_FALSE(parsed->userinfo);
     EXPECT_EQ("1"sv, parsed->host);
     EXPECT_EQ("1"sv, parsed->sitename);
     EXPECT_EQ(""sv, parsed->path);
@@ -170,6 +171,7 @@ TEST_F(WebUtilsTest, urlParse)
     // userinfo with an implicit port
     parsed = tr_urlParse("https://user:pass@example.org/announce"sv);
     ASSERT_TRUE(parsed);
+    EXPECT_EQ("user:pass"sv, parsed->userinfo);
     EXPECT_EQ("example.org"sv, parsed->host);
     EXPECT_EQ(443, parsed->port);
 

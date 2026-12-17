@@ -343,11 +343,11 @@ std::optional<tr_url_parsed_t> tr_urlParse(std::string_view url)
         parsed.authority = url.substr(0, pos);
         url = pos == std::string_view::npos ? ""sv : url.substr(pos);
 
-        // Skip the optional userinfo before parsing the host and port.
+        // Extract the optional userinfo before parsing the host and port.
         auto remain = parsed.authority;
-        auto const userinfo_end = remain.rfind('@');
-        if (userinfo_end != std::string_view::npos)
+        if (auto const userinfo_end = remain.rfind('@'); userinfo_end != std::string_view::npos)
         {
+            parsed.userinfo = remain.substr(0, userinfo_end);
             remain.remove_prefix(userinfo_end + 1);
         }
 
@@ -379,7 +379,7 @@ std::optional<tr_url_parsed_t> tr_urlParse(std::string_view url)
             remain.remove_prefix(std::size(parsed.host));
         }
 
-        if (userinfo_end != std::string_view::npos && std::empty(parsed.host))
+        if (parsed.userinfo && std::empty(parsed.host))
         {
             return std::nullopt;
         }
