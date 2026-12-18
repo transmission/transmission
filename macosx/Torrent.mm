@@ -50,6 +50,7 @@ static dispatch_queue_t timeMachineExcludeQueue;
 @property(nonatomic) TorrentDeterminationType fDownloadFolderDetermination;
 
 @property(nonatomic) BOOL fResumeOnWake;
+@property(nonatomic) BOOL fMovingData;
 @property(nonatomic, copy, readwrite) NSString* hashString;
 
 - (BOOL)canChangeDownloadChecks;
@@ -513,6 +514,11 @@ static tr_torrent_rename_done_func makeRenameDoneCallback(NSDictionary* contextI
 
 - (void)moveTorrentDataFileTo:(NSString*)folder
 {
+    if (self.fHandle == nullptr || self.fMovingData)
+    {
+        return;
+    }
+
     NSString* oldFolder = self.currentDirectory;
     if ([oldFolder isEqualToString:folder])
     {
@@ -537,15 +543,30 @@ static tr_torrent_rename_done_func makeRenameDoneCallback(NSDictionary* contextI
         return;
     }
 
-    int volatile status;
-    tr_torrentSetLocation(self.fHandle, folder.UTF8String, YES, &status);
+    self.fMovingData = YES;
+    __weak Torrent* weakSelf = self;
+    tr_torrentSetLocationAsync(
+        self.fHandle,
+        folder.UTF8String,
+        true,
+        [weakSelf](bool success)
+        {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [weakSelf moveTorrentDataFinished:success];
+            });
+        });
+}
 
-    while (status == TR_LOC_MOVING) //block while moving (for now)
+- (void)moveTorrentDataFinished:(BOOL)success
+{
+    self.fMovingData = NO;
+    if (self.fHandle == nullptr)
     {
-        [NSThread sleepForTimeInterval:0.05];
+        return;
     }
 
-    if (status == TR_LOC_DONE)
+    [self updateTimeMachineExclude];
+    if (success)
     {
         [NSNotificationCenter.defaultCenter postNotificationName:@"UpdateStats" object:nil];
     }
@@ -559,8 +580,6 @@ static tr_torrent_rename_done_func makeRenameDoneCallback(NSDictionary* contextI
 
         [alert runModal];
     }
-
-    [self updateTimeMachineExclude];
 }
 
 - (void)copyTorrentFileTo:(NSString*)path

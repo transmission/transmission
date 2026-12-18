@@ -708,6 +708,13 @@ void tr_torrentRenamePath(
  */
 void tr_torrentSetLocation(tr_torrent* torrent, char const* location, bool move_from_old_path, int volatile* setme_state);
 
+/** Queue a location change and report success on the session thread after it finishes. */
+void tr_torrentSetLocationAsync(
+    tr_torrent* torrent,
+    std::string_view location,
+    bool move_from_old_path,
+    std::function<void(bool)> callback);
+
 uint64_t tr_torrentGetBytesLeftToAllocate(tr_torrent const* torrent);
 
 /**
