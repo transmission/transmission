@@ -921,7 +921,8 @@ void Application::Impl::main_window_setup()
     /* register to handle URIs that get dragged onto our main window */
 #if GTKMM_CHECK_VERSION(4, 0, 0)
     auto drop_controller = Gtk::DropTarget::create(G_TYPE_INVALID, Gdk::DragAction::COPY);
-    drop_controller->set_gtypes({ StringValue::value_type(), GDK_TYPE_FILE_LIST });
+    // GTK picks the first matching type. Plain text can contain multiple paths separated by newlines.
+    drop_controller->set_gtypes({ GDK_TYPE_FILE_LIST, StringValue::value_type() });
     drop_controller->signal_drop().connect(sigc::mem_fun(*this, &Impl::on_drag_data_received), false);
     wind_->add_controller(drop_controller);
 #else
