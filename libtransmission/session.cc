@@ -792,6 +792,8 @@ void tr_session::setSettings(tr_session::Settings&& settings_in, bool force)
     auto const lock = unique_lock();
 
     std::swap(settings_, settings_in);
+    settings_.download_dir = tr_strv_strip_trailing_slashes(settings_.download_dir);
+    settings_.incomplete_dir = tr_strv_strip_trailing_slashes(settings_.incomplete_dir);
     auto const& new_settings = settings_;
     auto const& old_settings = settings_in;
 
@@ -2194,6 +2196,9 @@ tr_session::tr_session(std::string_view config_dir, tr_variant const& settings_d
     , queue_timer_{ timer_maker_->create([this]() { on_queue_timer(); }) }
     , save_timer_{ timer_maker_->create([this]() { on_save_timer(); }) }
 {
+    settings_.download_dir = tr_strv_strip_trailing_slashes(settings_.download_dir);
+    settings_.incomplete_dir = tr_strv_strip_trailing_slashes(settings_.incomplete_dir);
+
     now_timer_->start_repeating(1s);
     queue_timer_->start_repeating(QueueInterval);
     save_timer_->start_repeating(SaveInterval);

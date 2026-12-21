@@ -904,17 +904,19 @@ void tr_torrent::init(tr_ctor const& ctor)
 
     if (auto dir = ctor.download_dir(TR_FORCE); !std::empty(dir))
     {
-        download_dir_ = dir;
+        download_dir_ = tr_strv_strip_trailing_slashes(dir);
     }
     else if (dir = ctor.download_dir(TR_FALLBACK); !std::empty(dir))
     {
-        download_dir_ = dir;
+        download_dir_ = tr_strv_strip_trailing_slashes(dir);
     }
 
     if (tr_sessionIsIncompleteDirEnabled(session))
     {
         auto const& dir = ctor.incomplete_dir();
-        incomplete_dir_ = !std::empty(dir) ? dir : session->incompleteDir();
+        auto const& fallback = session->incompleteDir();
+        auto const sv = !std::empty(dir) ? std::string_view{ dir } : std::string_view{ fallback };
+        incomplete_dir_ = tr_strv_strip_trailing_slashes(sv);
     }
 
     bandwidth().set_parent(&session->top_bandwidth_);
@@ -1200,7 +1202,7 @@ void tr_torrentSetDownloadDir(tr_torrent* tor, std::string_view const path)
 {
     tr_return_if_fail(tr_isTorrent(tor));
 
-    if (tor->download_dir_ != path)
+    if (tor->download_dir_ != tr_strv_strip_trailing_slashes(path))
     {
         tor->set_download_dir(path, true);
     }
@@ -2286,7 +2288,7 @@ std::string tr_torrentFindFile(tr_torrent const* tor, tr_file_index_t file_num)
 
 void tr_torrent::set_download_dir(std::string_view path, bool is_new_torrent)
 {
-    download_dir_ = path;
+    download_dir_ = tr_strv_strip_trailing_slashes(path);
     mark_edited();
     set_dirty();
     refresh_current_dir();
@@ -2698,7 +2700,7 @@ void tr_torrent::ResumeHelper::load_seconds_seeding_before_current_start(time_t 
 void tr_torrent::ResumeHelper::load_download_dir(std::string_view const dir) noexcept
 {
     bool const is_current_dir = tor_.current_dir_ == tor_.download_dir_;
-    tor_.download_dir_ = dir;
+    tor_.download_dir_ = tr_strv_strip_trailing_slashes(dir);
     if (is_current_dir)
     {
         tor_.current_dir_ = tor_.download_dir_;
@@ -2708,7 +2710,7 @@ void tr_torrent::ResumeHelper::load_download_dir(std::string_view const dir) noe
 void tr_torrent::ResumeHelper::load_incomplete_dir(std::string_view const dir) noexcept
 {
     bool const is_current_dir = tor_.current_dir_ == tor_.incomplete_dir_;
-    tor_.incomplete_dir_ = dir;
+    tor_.incomplete_dir_ = tr_strv_strip_trailing_slashes(dir);
     if (is_current_dir)
     {
         tor_.current_dir_ = tor_.incomplete_dir_;
