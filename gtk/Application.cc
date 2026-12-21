@@ -640,7 +640,7 @@ void Application::Impl::on_startup()
         session,
         [this](tr_rpc_callback_type const type, std::optional<tr_torrent_id_t> const tor_id)
         {
-            Glib::signal_idle().connect([this, type, tor_id]() { return on_rpc_changed_idle(type, tor_id); });
+            Glib::signal_idle().connect_once([this, type, tor_id]() { on_rpc_changed_idle(type, tor_id); });
             return TR_RPC_NOREMOVE;
         });
 
@@ -1023,7 +1023,7 @@ void Application::Impl::on_app_exit()
         [this, session = core_->close()]()
         {
             tr_sessionClose(session);
-            Glib::signal_idle().connect(sigc::mem_fun(*this, &Impl::on_session_closed));
+            Glib::signal_idle().connect_once([this]() { on_session_closed(); });
         })
         .detach();
 }
