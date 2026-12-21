@@ -39,6 +39,16 @@ std::optional<std::locale> tr_locale_set_global(std::locale const& locale) noexc
 /** @brief return the current date in milliseconds */
 [[nodiscard]] uint64_t tr_time_msec();
 
+/** @brief Remove trailing path separators, but never reduce a path to empty (i.e. "/" stays "/") */
+[[nodiscard]] constexpr std::string_view tr_strv_strip_trailing_slashes(std::string_view path) noexcept
+{
+    while (std::size(path) > 1U && path.back() == '/')
+    {
+        path.remove_suffix(1U);
+    }
+    return path;
+}
+
 #ifdef _WIN32
 
 int tr_main_win32(int argc, char** argv, int (*real_main)(int, char**));
