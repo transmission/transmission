@@ -151,8 +151,9 @@ struct tr_torrent
     class VerifyMediator : public tr_verify_worker::Mediator
     {
     public:
-        explicit VerifyMediator(tr_torrent* const tor)
+        VerifyMediator(tr_torrent* const tor, bool verify_on_completion)
             : tor_{ tor }
+            , verify_on_completion_{ verify_on_completion }
         {
         }
 
@@ -168,6 +169,7 @@ struct tr_torrent
 
     private:
         tr_torrent* const tor_;
+        bool const verify_on_completion_;
         std::optional<time_t> time_started_;
     };
 
@@ -1330,7 +1332,8 @@ private:
     void on_tracker_response(tr_tracker_event const* event);
 
     void create_empty_files() const;
-    void recheck_completeness();
+    void verify(bool verify_on_completion);
+    void recheck_completeness(bool verified_on_completion = false);
 
     [[nodiscard]] bool use_new_metainfo(tr_error* error);
 
