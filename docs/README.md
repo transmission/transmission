@@ -15,7 +15,9 @@ Want to contribute?
 
 Much of this documentation is out-of-date or could be improved. Pull requests are greatly appreciated!
 # 2. FAQ #
-* [Can I sequence the files I download?](./Can-I-sequence-the-files-I-download.md)
+* Q: Can I download a torrent's pieces in order?
+
+  A: Yes, since Transmission 4.1.0. Use the [configuration option](./Editing-Configuration-Files.md) "sequential_download": true to enable it for newly added torrents. For a single torrent, use `transmission-remote --sequential-download` or the `sequential_download` argument of the [RPC](rpc-spec.md) `torrent_set` method.
 * [Why are my speeds so slow?](./Why-Are-My-Speeds-So-Slow.md)
 * [Why is my port closed?](./Why-is-my-port-closed.md)
 * Q: How can I prevent the fragmentation of my downloaded files? 
