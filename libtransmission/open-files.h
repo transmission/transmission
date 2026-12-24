@@ -15,6 +15,7 @@
 #include <string_view>
 #include <utility>
 
+#include "libtransmission/error.h"
 #include "libtransmission/file.h" // tr_sys_file_t
 #include "libtransmission/lru-cache.h"
 #include "libtransmission/types.h"
@@ -31,7 +32,8 @@ public:
         bool writable,
         std::string_view filename,
         tr_file_preallocation allocation,
-        uint64_t file_size);
+        uint64_t file_size,
+        tr_error* setme_error = nullptr);
 
     void close_all();
     void close_torrent(tr_torrent_id_t tor_id);

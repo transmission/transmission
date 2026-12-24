@@ -5,18 +5,34 @@
 
 #include <algorithm>
 #include <array>
+#include <cerrno>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <future>
 #include <memory>
 #include <ranges>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
+#ifndef _WIN32
+#include <sys/resource.h>
+#endif
+
 #include <libtransmission/transmission.h>
 
+#include <libtransmission/block-info.h>
+#include <libtransmission/error.h>
+#include <libtransmission/file.h>
+#include <libtransmission/inout.h>
 #include <libtransmission/log.h>
+#include <libtransmission/makemeta.h>
+#include <libtransmission/session.h>
+#include <libtransmission/torrent-ctor.h>
 #include <libtransmission/torrent.h>
+#include <libtransmission/tr-strbuf.h>
 
 #include "test-fixtures.h"
 
@@ -229,3 +245,133 @@ TEST_F(TorrentTest, statAsyncIgnoresAnEmptyCallback)
     tr_logSetQueueEnabled(false);
     tr_logSetLevel(old_level);
 }
+
+namespace tr::test
+{
+
+// Tests that need local data which is not all zeros, so that
+// a buffer that was never read into does not look like good data.
+class TorrentDataTest : public SessionTest
+{
+protected:
+    static auto constexpr PieceSize = uint32_t{ 2U * tr_block_info::BlockSize };
+    static auto constexpr PiecesPerFile = tr_piece_index_t{ 4U };
+    static auto constexpr FileSize = uint64_t{ PieceSize } * PiecesPerFile;
+
+    // Returns a paused torrent of two files, with all of its local data.
+    // Files do not share pieces.
+    [[nodiscard]] tr_torrent* createSeed()
+    {
+        auto const top = tr_pathbuf{ tr_sessionGetDownloadDir(session_), "/test-data"sv };
+        createFileWithContents(tr_pathbuf{ top, "/a"sv }, contents(0U, FileSize));
+        createFileWithContents(tr_pathbuf{ top, "/b"sv }, contents(FileSize, FileSize));
+
+        auto builder = tr_metainfo_builder{ top };
+        EXPECT_TRUE(builder.set_piece_size(PieceSize));
+        EXPECT_FALSE(builder.make_checksums().get());
+
+        auto ctor = tr_ctor{ session_ };
+        EXPECT_TRUE(ctor.set_metainfo(builder.benc()));
+        ctor.set_paused(TR_FORCE, true);
+        auto* const tor = createTorrentAndWaitForVerifyDone(&ctor);
+        EXPECT_TRUE(tor->is_done());
+        return tor;
+    }
+
+    // Runs `func` in the session thread and waits until it is done.
+    template<typename Func>
+    void runInSessionThread(Func const& func)
+    {
+        auto done = std::promise<void>{};
+        session_->run_in_session_thread(
+            [&func, &done]()
+            {
+                func();
+                done.set_value();
+            });
+        done.get_future().wait();
+    }
+
+private:
+    // The torrent's data in [offset, offset + size). Has no zeros, and differs from piece to piece.
+    [[nodiscard]] static std::string contents(uint64_t const offset, uint64_t const size)
+    {
+        auto ret = std::string(size, '\0');
+        for (uint64_t i = 0U; i < size; ++i)
+        {
+            ret[i] = static_cast<char>(1U + ((offset + i) % 251U));
+        }
+        return ret;
+    }
+};
+
+TEST_F(TorrentDataTest, readFailsIfFileIsTooShort)
+{
+    auto* const tor = createSeed();
+
+    // cut the first file off after its first piece
+    auto const fd = tr_sys_file_open(tr_torrentFindFile(tor, 0U), TR_SYS_FILE_WRITE, 0600);
+    ASSERT_NE(TR_BAD_SYS_FILE, fd);
+    EXPECT_TRUE(tr_sys_file_truncate(fd, PieceSize));
+    EXPECT_TRUE(tr_sys_file_close(fd));
+
+    runInSessionThread(
+        [&]()
+        {
+            auto buf = std::array<uint8_t, tr_block_info::BlockSize>{};
+            EXPECT_EQ(0, tr_ioRead(*tor, session_->openFiles(), tor->piece_loc(0U), buf));
+            EXPECT_NE(0, tr_ioRead(*tor, session_->openFiles(), tor->piece_loc(1U), buf));
+        });
+
+    tr_torrentRemove(tor, false);
+}
+
+#ifndef _WIN32
+
+// While this is alive, opening a file fails with EMFILE.
+class NoMoreOpenFiles
+{
+public:
+    NoMoreOpenFiles()
+    {
+        EXPECT_EQ(0, getrlimit(RLIMIT_NOFILE, &old_limit_));
+        auto limit = old_limit_;
+        limit.rlim_cur = 0U;
+        EXPECT_EQ(0, setrlimit(RLIMIT_NOFILE, &limit));
+    }
+
+    ~NoMoreOpenFiles()
+    {
+        EXPECT_EQ(0, setrlimit(RLIMIT_NOFILE, &old_limit_));
+    }
+
+    NoMoreOpenFiles(NoMoreOpenFiles&&) = delete;
+    NoMoreOpenFiles(NoMoreOpenFiles const&) = delete;
+    NoMoreOpenFiles& operator=(NoMoreOpenFiles&&) = delete;
+    NoMoreOpenFiles& operator=(NoMoreOpenFiles const&) = delete;
+
+private:
+    rlimit old_limit_ = {};
+};
+
+TEST_F(TorrentDataTest, ioFailsIfFileCannotBeOpened)
+{
+    auto* const tor = createSeed();
+
+    runInSessionThread(
+        [&]()
+        {
+            session_->close_torrent_files(tor->id());
+            auto const no_more_open_files = NoMoreOpenFiles{};
+
+            auto buf = std::array<uint8_t, tr_block_info::BlockSize>{};
+            EXPECT_EQ(EMFILE, tr_ioRead(*tor, session_->openFiles(), tor->piece_loc(0U), buf));
+            EXPECT_EQ(EMFILE, tr_ioWrite(*tor, session_->openFiles(), tor->piece_loc(0U), buf));
+        });
+
+    tr_torrentRemove(tor, false);
+}
+
+#endif
+
+} // namespace tr::test

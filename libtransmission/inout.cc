@@ -19,7 +19,6 @@
 #include "libtransmission/file.h"
 #include "libtransmission/inout.h"
 #include "libtransmission/session.h"
-#include "libtransmission/string-utils.h"
 #include "libtransmission/torrent-files.h"
 #include "libtransmission/torrent.h"
 #include "libtransmission/tr-assert.h"
@@ -88,35 +87,39 @@ bool write_entire_buf(tr_sys_file_t const fd, uint64_t file_offset, std::span<ui
     auto const file_size = tor.file_size(file_index);
     auto const prealloc = writable && tor.file_is_wanted(file_index) ? session.preallocationMode() :
                                                                        tr_file_preallocation::None;
+    auto open_error = tr_error{};
     if (auto const found = tor.find_file(file_index); found)
     {
-        return open_files.get(tor_id, file_index, writable, found->filename(), prealloc, file_size);
+        auto const filename = found->filename();
+        if (auto const fd = open_files.get(tor_id, file_index, writable, filename, prealloc, file_size, &open_error); fd)
+        {
+            return fd;
+        }
     }
-
-    // do we want to create it?
-    auto err = ENOENT;
-    if (writable)
+    else if (writable) // do we want to create it?
     {
         auto const base = tor.current_dir();
         auto const suffix = session.isIncompleteFileNamingEnabled() ? tr_torrent_files::PartialFileSuffix : ""sv;
         auto const filename = tr_pathbuf{ base, '/', tor.file_subpath(file_index), suffix };
-        if (auto const fd = open_files.get(tor_id, file_index, writable, filename, prealloc, file_size); fd)
+        if (auto const fd = open_files.get(tor_id, file_index, writable, filename, prealloc, file_size, &open_error); fd)
         {
             // make a note that we just created a file
             session.add_file_created();
             return fd;
         }
-
-        err = errno;
+    }
+    else
+    {
+        open_error.set_from_errno(ENOENT);
     }
 
     error.set(
-        err,
+        open_error.code(),
         fmt::format(
             fmt::runtime(_("Couldn't get '{path}': {error} ({error_code})")),
             fmt::arg("path", tor.file_subpath(file_index)),
-            fmt::arg("error", tr_strerror(err)),
-            fmt::arg("error_code", err)));
+            fmt::arg("error", open_error.message()),
+            fmt::arg("error_code", open_error.code())));
     return {};
 }
 
@@ -144,10 +147,13 @@ void read_bytes(
         return;
     }
 
-    read_entire_buf(*fd, file_offset, buf, error);
-
-    if (error)
+    if (!read_entire_buf(*fd, file_offset, buf, error))
     {
+        if (!error) // the file ends before `buf` is full
+        {
+            error.set(EIO, "unexpected end of file"sv);
+        }
+
         tr_logAddErrorTor(
             &tor,
             fmt::format(
