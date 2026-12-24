@@ -6,6 +6,8 @@
 #import "TorrentTableView.h"
 #import "Torrent.h"
 #import "TorrentCell.h"
+#import "SmallTorrentCell.h"
+#import "NSImageAdditions.h"
 
 @interface TorrentCellActionButton ()
 @property(nonatomic) NSTrackingArea* fTrackingArea;
@@ -27,7 +29,13 @@
 {
     [super awakeFromNib];
     self.fDefaults = NSUserDefaults.standardUserDefaults;
-    self.fImage = self.image;
+    //in the regular cell the button covers the whole file tile
+    self.fImage = [self.torrentCell isKindOfClass:[SmallTorrentCell class]] ? self.image :
+                                                                              [NSImage tileWithSymbol:@"chevron.down" size:kFileTileSize
+                                                                                              cornerRadius:kFileTileCornerRadius
+                                                                                                 tintColor:NSColor.labelColor
+                                                                                                      fill:NSColor.tertiaryLabelColor
+                                                                                  accessibilityDescription:nil];
 
     // hide image by default and show only on hover
     self.fAlternativeImage = [[NSImage alloc] init];

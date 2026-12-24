@@ -78,7 +78,7 @@ static ToolbarItemIdentifier const ToolbarItemIdentifierPauseResumeAll = @"Toolb
 static ToolbarItemIdentifier const ToolbarItemIdentifierPauseSelected = @"Toolbar Pause Selected";
 static ToolbarItemIdentifier const ToolbarItemIdentifierResumeSelected = @"Toolbar Resume Selected";
 static ToolbarItemIdentifier const ToolbarItemIdentifierPauseResumeSelected = @"Toolbar Pause / Resume Selected";
-static ToolbarItemIdentifier const ToolbarItemIdentifierFilter = @"Toolbar Toggle Filter";
+static ToolbarItemIdentifier const ToolbarItemIdentifierSearch = @"Toolbar Search";
 static ToolbarItemIdentifier const ToolbarItemIdentifierQuickLook = @"Toolbar QuickLook";
 static ToolbarItemIdentifier const ToolbarItemIdentifierShare = @"Toolbar Share";
 
@@ -122,8 +122,11 @@ static CGFloat const kRowHeightRegular = 62.0;
 static CGFloat const kRowHeightSmall = 22.0;
 
 static CGFloat const kStatusBarHeight = 24.0;
-static CGFloat const kFilterBarHeight = 24.0;
-static CGFloat const kBottomBarHeight = 24.0;
+static CGFloat const kSidebarMinWidth = 180.0;
+static CGFloat const kSidebarMaxWidth = 320.0;
+static CGFloat const kTransferListMinWidth = 480.0;
+static CGFloat const kSearchFieldWidth = 280.0;
+static CGFloat const kBottomBarHeight = 34.0;
 
 static NSTimeInterval const kUpdateUISeconds = 1.0;
 
@@ -373,6 +376,37 @@ static void removeKeRangerRansomware()
     NSLog(@"OSX.KeRanger.A ransomware removal completed, proceeding to normal operation");
 }
 
+#ifdef __MAC_26_0
+/// A light-mode-only gray for glass, which is otherwise nearly invisible on the white transfer list.
+static NSColor* glassTintWithAlpha(CGFloat alpha)
+{
+    return [NSColor colorWithName:nil dynamicProvider:^NSColor*(NSAppearance* appearance) {
+        BOOL const dark = [appearance bestMatchFromAppearancesWithNames:@[ NSAppearanceNameAqua, NSAppearanceNameDarkAqua ]] ==
+            NSAppearanceNameDarkAqua;
+        return dark ? NSColor.clearColor : [NSColor colorWithWhite:0.0 alpha:alpha];
+    }];
+}
+
+/// Tints the topmost glass views in `view`.
+static void tintGlassInView(NSView* view, NSColor* tint) API_AVAILABLE(macos(26.0))
+{
+    if ([view isKindOfClass:[NSGlassEffectView class]])
+    {
+        NSGlassEffectView* glass = (NSGlassEffectView*)view;
+        if (glass.tintColor != tint)
+        {
+            glass.tintColor = tint;
+        }
+        return;
+    }
+
+    for (NSView* subview in view.subviews)
+    {
+        tintGlassInView(subview, tint);
+    }
+}
+#endif
+
 @interface Controller ()<UNUserNotificationCenterDelegate, NSURLSessionDataDelegate, NSURLSessionDownloadDelegate, PowerManagerDelegate>
 
 @property(nonatomic) IBOutlet NSWindow* fWindow;
@@ -420,6 +454,9 @@ static void removeKeRangerRansomware()
 @property(nonatomic) StatusBarController* fStatusBar;
 
 @property(nonatomic) FilterBarController* fFilterBar;
+@property(nonatomic) NSSplitViewItem* fSidebarItem;
+@property(nonatomic) NSLayoutConstraint* fStatusBarHeightConstraint;
+@property(nonatomic) IBOutlet NSLayoutConstraint* fListTopConstraint;
 
 @property(nonatomic) QLPreviewPanel* fPreviewPanel;
 @property(nonatomic) BOOL fQuitting;
@@ -627,7 +664,10 @@ static void removeKeRangerRansomware()
 {
     [super awakeFromNib];
 
-    Toolbar* toolbar = [[Toolbar alloc] initWithIdentifier:@"TRMainToolbar"];
+    [self setUpMainWindowContent];
+
+    //the identifier keys the saved customization, so it changes whenever the default layout does
+    Toolbar* toolbar = [[Toolbar alloc] initWithIdentifier:@"TRMainToolbarWithSidebar"];
     toolbar.delegate = self;
     toolbar.allowsUserCustomization = YES;
     toolbar.autosavesConfiguration = YES;
@@ -2448,7 +2488,7 @@ static void removeKeRangerRansomware()
         [torrents addObject:[addController torrent]];
     }
 
-    // the "active" filter depends on `transmitting`
+    // the status filters and their sidebar counts depend on the new stats
     if ([Torrent updateTorrents:torrents fromStats:std::move(stats)])
     {
         [self applyFilter];
@@ -2610,7 +2650,6 @@ static void removeKeRangerRansomware()
         if (row == -1)
         {
             //not found - must be filtering
-            NSAssert([self.fDefaults boolForKey:@"FilterBar"], @"expected the filter to be enabled");
             [self.fFilterBar reset];
 
             row = [self.fTableView rowForItem:torrent];
@@ -3166,13 +3205,19 @@ static void removeKeRangerRansomware()
 
     NSArray<Torrent*>* allTorrents = [self.fTorrents objectsAtIndexes:indexesOfNonFilteredTorrents];
 
-    //set button tooltips
-    if (self.fFilterBar)
+    //update sidebar counts
     {
+        NSCountedSet<NSNumber*>* groupCounts = [NSCountedSet set];
+        for (Torrent* torrent in self.fTorrents)
+        {
+            [groupCounts addObject:@(torrent.groupValue)];
+        }
+
         [self.fFilterBar setCountAll:self.fTorrents.count active:active.load() downloading:downloading.load()
                              seeding:seeding.load()
                               paused:paused.load()
-                               error:error.load()];
+                               error:error.load()
+                              groups:groupCounts];
     }
 
     //if either the previous or current lists are blank, set its value to the other
@@ -4131,23 +4176,30 @@ static void removeKeRangerRansomware()
 
 - (void)toggleStatusBar:(id)sender
 {
-    BOOL const show = self.fStatusBar == nil || self.fStatusBar.isHidden;
+    BOOL const show = ![self.fDefaults boolForKey:@"StatusBar"];
     [self.fDefaults setBool:show forKey:@"StatusBar"];
     [self updateMainWindow];
 }
 
-- (void)toggleFilterBar:(id)sender
+//the sidebar also collapses from its toolbar button and by dragging the divider
+- (void)observeValueForKeyPath:(NSString*)keyPath ofObject:(id)object change:(NSDictionary*)change context:(void*)context
 {
-    BOOL const show = self.fFilterBar == nil || self.fFilterBar.isHidden;
-
-    //disable filtering when hiding (have to do before updateMainWindow:)
-    if (!show)
+    if (object != self.fSidebarItem)
     {
-        [self.fFilterBar reset];
+        [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
+        return;
     }
 
-    [self.fDefaults setBool:show forKey:@"FilterBar"];
-    [self updateMainWindow];
+    //a filter that can't be seen would make transfers look missing
+    if (self.fSidebarItem.collapsed)
+    {
+        [self.fFilterBar resetFilters];
+    }
+}
+
+- (void)toggleFilterBar:(id)sender
+{
+    self.fSidebarItem.animator.collapsed = !self.fSidebarItem.collapsed;
 }
 
 - (IBAction)toggleToolbarShown:(id)sender
@@ -4155,13 +4207,31 @@ static void removeKeRangerRansomware()
     [self.fWindow toggleToolbarShown:sender];
 }
 
-- (void)focusFilterField
+- (IBAction)focusFilterField:(id)sender
 {
-    if (self.fFilterBar == nil || self.fFilterBar.isHidden)
+    NSToolbar* toolbar = self.fWindow.toolbar;
+    if (!toolbar.visible)
     {
-        [self toggleFilterBar:self];
+        [self.fWindow toggleToolbarShown:sender];
     }
-    [self.fFilterBar focusSearchField];
+
+    NSUInteger (^searchItemIndex)(void) = ^{
+        return [toolbar.items indexOfObjectPassingTest:^BOOL(NSToolbarItem* item, NSUInteger /*idx*/, BOOL* /*stop*/) {
+            return [item.itemIdentifier isEqualToString:ToolbarItemIdentifierSearch];
+        }];
+    };
+
+    //the item can be missing if the toolbar was customized
+    if (searchItemIndex() == NSNotFound)
+    {
+        [toolbar insertItemWithItemIdentifier:ToolbarItemIdentifierSearch atIndex:toolbar.items.count];
+    }
+
+    NSUInteger const index = searchItemIndex();
+    if (index != NSNotFound)
+    {
+        [(NSSearchToolbarItem*)toolbar.items[index] beginSearchInteraction];
+    }
 }
 
 - (BOOL)acceptsPreviewPanelControl:(QLPreviewPanel*)panel
@@ -4393,13 +4463,13 @@ static void removeKeRangerRansomware()
         segmentedControl.segmentCount = 2;
 
         [segmentedControl setTag:ToolbarGroupTagPause forSegment:ToolbarGroupTagPause];
-        [segmentedControl setImage:[NSImage imageWithSystemSymbolName:@"pause.circle.fill" accessibilityDescription:nil]
+        [segmentedControl setImage:[NSImage imageWithSystemSymbolName:@"pause" accessibilityDescription:nil]
                         forSegment:ToolbarGroupTagPause];
         [segmentedControl setToolTip:NSLocalizedString(@"Pause all transfers", "All toolbar item -> tooltip")
                           forSegment:ToolbarGroupTagPause];
 
         [segmentedControl setTag:ToolbarGroupTagResume forSegment:ToolbarGroupTagResume];
-        [segmentedControl setImage:[NSImage imageWithSystemSymbolName:@"arrow.clockwise.circle.fill" accessibilityDescription:nil]
+        [segmentedControl setImage:[NSImage imageWithSystemSymbolName:@"play" accessibilityDescription:nil]
                         forSegment:ToolbarGroupTagResume];
         [segmentedControl setToolTip:NSLocalizedString(@"Resume all transfers", "All toolbar item -> tooltip")
                           forSegment:ToolbarGroupTagResume];
@@ -4444,7 +4514,7 @@ static void removeKeRangerRansomware()
                           forSegment:ToolbarGroupTagPause];
 
         [segmentedControl setTag:ToolbarGroupTagResume forSegment:ToolbarGroupTagResume];
-        [segmentedControl setImage:[NSImage imageWithSystemSymbolName:@"arrow.clockwise" accessibilityDescription:nil]
+        [segmentedControl setImage:[NSImage imageWithSystemSymbolName:@"play" accessibilityDescription:nil]
                         forSegment:ToolbarGroupTagResume];
         [segmentedControl setToolTip:NSLocalizedString(@"Resume selected transfers", "Selected toolbar item -> tooltip")
                           forSegment:ToolbarGroupTagResume];
@@ -4470,17 +4540,20 @@ static void removeKeRangerRansomware()
 
         return groupItem;
     }
-    else if ([ident isEqualToString:ToolbarItemIdentifierFilter])
+    else if ([ident isEqualToString:ToolbarItemIdentifierSearch])
     {
-        ButtonToolbarItem* item = [self standardToolbarButtonWithIdentifier:ident];
-        ((NSButtonCell*)((NSButton*)item.view).cell).showsStateBy = NSContentsCellMask; //blue when enabled
+        NSSearchToolbarItem* item = [[NSSearchToolbarItem alloc] initWithItemIdentifier:ident];
+        item.label = NSLocalizedString(@"Search", "Search toolbar item -> label");
+        item.paletteLabel = item.label;
+        item.toolTip = NSLocalizedString(@"Search transfers", "Search toolbar item -> tooltip");
+        item.preferredWidthForSearchField = kSearchFieldWidth;
+        item.visibilityPriority = NSToolbarItemVisibilityPriorityHigh;
 
-        item.label = NSLocalizedString(@"Filter", "Filter toolbar item -> label");
-        item.paletteLabel = NSLocalizedString(@"Toggle Filter", "Filter toolbar item -> palette label");
-        item.toolTip = NSLocalizedString(@"Toggle the filter bar", "Filter toolbar item -> tooltip");
-        item.image = [NSImage imageWithSystemSymbolName:@"magnifyingglass" accessibilityDescription:nil];
-        item.target = self;
-        item.action = @selector(toggleFilterBar:);
+        //the customization palette asks for its own copy, which must not take the live field
+        if (flag)
+        {
+            item.searchField = self.fFilterBar.searchField;
+        }
 
         return item;
     }
@@ -4563,8 +4636,10 @@ static void removeKeRangerRansomware()
         ToolbarItemIdentifierPauseResumeAll,
         ToolbarItemIdentifierShare,
         ToolbarItemIdentifierQuickLook,
-        ToolbarItemIdentifierFilter,
         ToolbarItemIdentifierInfo,
+        ToolbarItemIdentifierSearch,
+        NSToolbarToggleSidebarItemIdentifier,
+        NSToolbarSidebarTrackingSeparatorItemIdentifier,
         NSToolbarSpaceItemIdentifier,
         NSToolbarFlexibleSpaceItemIdentifier
     ];
@@ -4573,6 +4648,8 @@ static void removeKeRangerRansomware()
 - (NSArray*)toolbarDefaultItemIdentifiers:(NSToolbar*)toolbar
 {
     return @[
+        NSToolbarToggleSidebarItemIdentifier,
+        NSToolbarSidebarTrackingSeparatorItemIdentifier,
         ToolbarItemIdentifierCreate,
         ToolbarItemIdentifierOpenFile,
         ToolbarItemIdentifierRemove,
@@ -4581,8 +4658,8 @@ static void removeKeRangerRansomware()
         NSToolbarFlexibleSpaceItemIdentifier,
         ToolbarItemIdentifierShare,
         ToolbarItemIdentifierQuickLook,
-        ToolbarItemIdentifierFilter,
         ToolbarItemIdentifierInfo,
+        ToolbarItemIdentifierSearch,
     ];
 }
 
@@ -4652,14 +4729,6 @@ static void removeKeRangerRansomware()
     if ([ident isEqualToString:ToolbarItemIdentifierInfo])
     {
         ((NSButton*)toolbarItem.view).state = self.fInfoController.window.visible;
-        return YES;
-    }
-
-    //set filter item
-    if ([ident isEqualToString:ToolbarItemIdentifierFilter])
-    {
-        BOOL shown = !(self.fFilterBar == nil || self.fFilterBar.isHidden);
-        ((NSButton*)toolbarItem.view).state = shown ? NSControlStateValueOn : NSControlStateValueOff;
         return YES;
     }
 
@@ -4793,7 +4862,7 @@ static void removeKeRangerRansomware()
     }
 
     //enable toggle status bar
-    BOOL statusBarVisible = self.fStatusBar && !self.fStatusBar.isHidden;
+    BOOL statusBarVisible = [self.fDefaults boolForKey:@"StatusBar"];
     if (action == @selector(toggleStatusBar:))
     {
         NSString* title = !statusBarVisible ? NSLocalizedString(@"Show Status Bar", "View menu -> Status Bar") :
@@ -4803,12 +4872,11 @@ static void removeKeRangerRansomware()
         return self.fWindow.visible;
     }
 
-    //enable toggle filter bar
-    BOOL filterBarVisible = self.fFilterBar && !self.fFilterBar.isHidden;
+    //enable toggle sidebar
     if (action == @selector(toggleFilterBar:))
     {
-        NSString* title = !filterBarVisible ? NSLocalizedString(@"Show Filter Bar", "View menu -> Filter Bar") :
-                                              NSLocalizedString(@"Hide Filter Bar", "View menu -> Filter Bar");
+        NSString* title = self.fSidebarItem.collapsed ? NSLocalizedString(@"Show Sidebar", "View menu -> Sidebar") :
+                                                        NSLocalizedString(@"Hide Sidebar", "View menu -> Sidebar");
         menuItem.title = title;
 
         return self.fWindow.visible;
@@ -4827,7 +4895,13 @@ static void removeKeRangerRansomware()
     //enable prev/next filter button
     if (action == @selector(switchFilter:))
     {
-        return self.fWindow.visible && filterBarVisible;
+        return self.fWindow.visible && !self.fSidebarItem.collapsed;
+    }
+
+    //enable search
+    if (action == @selector(focusFilterField:))
+    {
+        return self.fWindow.visible;
     }
 
     //enable reveal in finder
@@ -5183,44 +5257,58 @@ static void removeKeRangerRansomware()
     return menu;
 }
 
+//moves the nib's content into a split view, with the sidebar beside it and the status bar above the transfers
+- (void)setUpMainWindowContent
+{
+    NSRect const frame = self.fWindow.frame;
+
+    NSViewController* contentController = [[NSViewController alloc] init];
+    NSView* contentView = self.fWindow.contentView;
+    self.fWindow.contentView = [[NSView alloc] init];
+    contentController.view = contentView;
+
+    self.fStatusBar = [[StatusBarController alloc] initWithLib:self.fLib];
+    [contentController addChildViewController:self.fStatusBar];
+    NSView* statusView = self.fStatusBar.view;
+    statusView.translatesAutoresizingMaskIntoConstraints = NO;
+    statusView.clipsToBounds = YES;
+    [contentView addSubview:statusView];
+
+    self.fStatusBarHeightConstraint = [statusView.heightAnchor constraintEqualToConstant:kStatusBarHeight];
+    NSLayoutConstraint* listTop = [self.fTableView.enclosingScrollView.topAnchor constraintEqualToAnchor:statusView.bottomAnchor];
+    self.fListTopConstraint.active = NO;
+    [NSLayoutConstraint activateConstraints:@[
+        [statusView.topAnchor constraintEqualToAnchor:contentView.safeAreaLayoutGuide.topAnchor],
+        [statusView.leadingAnchor constraintEqualToAnchor:contentView.safeAreaLayoutGuide.leadingAnchor],
+        [statusView.trailingAnchor constraintEqualToAnchor:contentView.safeAreaLayoutGuide.trailingAnchor],
+        self.fStatusBarHeightConstraint,
+        listTop,
+    ]];
+
+    self.fFilterBar = [[FilterBarController alloc] init];
+    self.fSidebarItem = [NSSplitViewItem sidebarWithViewController:self.fFilterBar];
+    self.fSidebarItem.minimumThickness = kSidebarMinWidth;
+    self.fSidebarItem.maximumThickness = kSidebarMaxWidth;
+    [self.fSidebarItem addObserver:self forKeyPath:@"collapsed" options:0 context:nil];
+
+    NSSplitViewItem* contentItem = [NSSplitViewItem splitViewItemWithViewController:contentController];
+    contentItem.minimumThickness = kTransferListMinWidth;
+
+    NSSplitViewController* splitController = [[NSSplitViewController alloc] init];
+    [splitController addSplitViewItem:self.fSidebarItem];
+    [splitController addSplitViewItem:contentItem];
+    splitController.splitView.autosaveName = @"MainWindowSidebar";
+
+    //assigning a content view controller resizes the window to fit it
+    self.fWindow.contentViewController = splitController;
+    [self.fWindow setFrame:frame display:NO];
+}
+
 - (void)updateMainWindow
 {
-    if (self.fStatusBar == nil)
-    {
-        self.fStatusBar = [[StatusBarController alloc] initWithLib:self.fLib];
-        self.fStatusBar.layoutAttribute = NSLayoutAttributeBottom;
-        self.fStatusBar.automaticallyAdjustsSize = NO;
-
-        [self.fWindow addTitlebarAccessoryViewController:self.fStatusBar];
-    }
-
-    if ([self.fDefaults boolForKey:@"StatusBar"])
-    {
-        self.fStatusBar.hidden = NO;
-    }
-    else
-    {
-        self.fStatusBar.hidden = YES;
-    }
-
-    if (self.fFilterBar == nil)
-    {
-        self.fFilterBar = [[FilterBarController alloc] init];
-        self.fFilterBar.layoutAttribute = NSLayoutAttributeBottom;
-        self.fFilterBar.automaticallyAdjustsSize = NO;
-
-        [self.fWindow addTitlebarAccessoryViewController:self.fFilterBar];
-    }
-
-    if ([self.fDefaults boolForKey:@"FilterBar"])
-    {
-        self.fFilterBar.hidden = NO;
-        [self focusFilterField];
-    }
-    else
-    {
-        self.fFilterBar.hidden = YES;
-    }
+    BOOL const showStatusBar = [self.fDefaults boolForKey:@"StatusBar"];
+    self.fStatusBar.view.hidden = !showStatusBar;
+    self.fStatusBarHeightConstraint.constant = showStatusBar ? kStatusBarHeight : 0.0;
 
     [self fullUpdateUI];
     [self updateForAutoSize];
@@ -5363,14 +5451,9 @@ static void removeKeRangerRansomware()
 {
     CGFloat height = kBottomBarHeight;
 
-    if (self.fStatusBar != nil && !self.fStatusBar.isHidden)
+    if ([self.fDefaults boolForKey:@"StatusBar"])
     {
         height += kStatusBarHeight;
-    }
-
-    if (self.fFilterBar != nil && !self.fFilterBar.isHidden)
-    {
-        height += kFilterBarHeight;
     }
 
     return height;
@@ -5440,6 +5523,31 @@ static void removeKeRangerRansomware()
 - (void)showMainWindow:(id)sender
 {
     [self.fWindow makeKeyAndOrderFront:nil];
+}
+
+- (void)windowDidUpdate:(NSNotification*)notification
+{
+#ifdef __MAC_26_0
+    if (@available(macOS 26.0, *))
+    {
+        //AppKit fades the tint in inactive windows, so those need a stronger one to stay visible
+        static NSColor* const activeTint = glassTintWithAlpha(0.05);
+        static NSColor* const inactiveTint = glassTintWithAlpha(0.3);
+        NSColor* const tint = self.fWindow.mainWindow ? activeTint : inactiveTint;
+
+        //AppKit rebuilds the toolbar's glass whenever its layout changes, so this is checked on every update
+        tintGlassInView([self.fWindow standardWindowButton:NSWindowCloseButton].superview, tint);
+
+        for (NSView* view = self.fFilterBar.view; view != nil; view = view.superview)
+        {
+            if ([view isKindOfClass:[NSGlassEffectView class]])
+            {
+                tintGlassInView(view, tint);
+                break;
+            }
+        }
+    }
+#endif
 }
 
 - (void)windowDidBecomeMain:(NSNotification*)notification

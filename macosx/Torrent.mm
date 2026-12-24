@@ -271,19 +271,22 @@ static tr_torrent_rename_done_func makeRenameDoneCallback(NSDictionary* contextI
         torrents_by_id.try_emplace(torrent.id, torrent);
     }
 
-    bool transmitting_changed = false;
+    bool filter_state_changed = false;
     for (auto& stat : stats)
     {
         if (auto const iter = torrents_by_id.find(stat.id); iter != torrents_by_id.end())
         {
             Torrent* const torrent = iter->second;
+            auto const old_activity = torrent->_fStat.activity;
+            auto const old_error = torrent->_fStat.error;
             auto const was_transmitting = torrent.transmitting;
             torrent->_fStat = std::move(stat);
-            transmitting_changed |= was_transmitting != torrent.transmitting;
+            filter_state_changed |= old_activity != torrent->_fStat.activity || old_error != torrent->_fStat.error ||
+                was_transmitting != torrent.transmitting;
         }
     }
 
-    return transmitting_changed;
+    return filter_state_changed;
 }
 
 - (void)startTransferIgnoringQueue:(BOOL)ignoreQueue
@@ -1248,26 +1251,25 @@ static tr_torrent_rename_done_func makeRenameDoneCallback(NSDictionary* contextI
         }
     }
 
-    //append even if error
+    return string;
+}
+
+//current transfer rates, or an empty string when nothing is moving
+- (NSString*)rateString
+{
+    NSMutableArray<NSString*>* rates = [NSMutableArray array];
     if (self.active && !self.checking)
     {
-        if (_fStat.activity == TR_STATUS_DOWNLOAD)
+        if (self.downloadRate > 0.0)
         {
-            string = [string stringByAppendingFormat:@" — %@: %@, %@: %@",
-                                                     NSLocalizedString(@"DL", "Torrent -> status string"),
-                                                     [NSString stringForSpeed:self.downloadRate],
-                                                     NSLocalizedString(@"UL", "Torrent -> status string"),
-                                                     [NSString stringForSpeed:self.uploadRate]];
+            [rates addObject:[@"↓ " stringByAppendingString:[NSString stringForSpeed:self.downloadRate]]];
         }
-        else
+        if (self.uploadRate > 0.0)
         {
-            string = [string stringByAppendingFormat:@" — %@: %@",
-                                                     NSLocalizedString(@"UL", "Torrent -> status string"),
-                                                     [NSString stringForSpeed:self.uploadRate]];
+            [rates addObject:[@"↑ " stringByAppendingString:[NSString stringForSpeed:self.uploadRate]]];
         }
     }
-
-    return string;
+    return [rates componentsJoinedByString:@"   "];
 }
 
 - (NSString*)shortStatusString

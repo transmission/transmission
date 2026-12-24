@@ -6,7 +6,7 @@
 
 #include <libtransmission/transmission.h>
 
-@interface StatusBarController : NSTitlebarAccessoryViewController<NSMenuItemValidation>
+@interface StatusBarController : NSViewController<NSMenuItemValidation>
 
 - (instancetype)initWithLib:(tr_session*)lib;
 

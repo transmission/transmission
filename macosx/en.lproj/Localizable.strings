@@ -458,17 +458,14 @@
 /* Groups -> Name */
 "Green" = "Green";
 
-/* Groups -> Button */
-"Group" = "Group";
-
 /* Preferences -> toolbar item title */
 "Groups" = "Groups";
 
-/* View menu -> Filter Bar */
-"Hide Filter Bar" = "Hide Filter Bar";
-
 /* View menu -> Inspector */
 "Hide Inspector" = "Hide Inspector";
+
+/* View menu -> Sidebar */
+"Hide Sidebar" = "Hide Sidebar";
 
 /* View menu -> Status Bar */
 "Hide Status Bar" = "Hide Status Bar";
@@ -839,6 +836,18 @@
 /* Tracker last scrape */
 "Scrape timed out" = "Scrape timed out";
 
+/* Search toolbar item -> label */
+"Search" = "Search";
+
+/* Search field -> placeholder */
+"Search by name" = "Search by name";
+
+/* Search field -> placeholder */
+"Search by tracker" = "Search by tracker";
+
+/* Search toolbar item -> tooltip */
+"Search transfers" = "Search transfers";
+
 /* tracker peer stat */
 "Seeders" = "Seeders";
 
@@ -899,14 +908,14 @@
 /* notification button */
 "Show" = "Show";
 
-/* View menu -> Filter Bar */
-"Show Filter Bar" = "Show Filter Bar";
-
 /* File Outline -> Menu */
 "Show in Finder" = "Show in Finder";
 
 /* View menu -> Inspector */
 "Show Inspector" = "Show Inspector";
+
+/* View menu -> Sidebar */
+"Show Sidebar" = "Show Sidebar";
 
 /* View menu -> Status Bar */
 "Show Status Bar" = "Show Status Bar";
@@ -935,6 +944,9 @@
 
 /* Stats window -> title */
 "Statistics" = "Statistics";
+
+/* Sidebar -> section title */
+"Status" = "Status";
 
 /* Torrent cell -> button info */
 "Stop waiting to start" = "Stop waiting to start";
@@ -1030,14 +1042,8 @@
 /* Inspector -> tracker table */
 "Tier %ld" = "Tier %ld";
 
-/* Filter toolbar item -> palette label */
-"Toggle Filter" = "Toggle Filter";
-
 /* Inspector toolbar item -> palette label */
 "Toggle Inspector" = "Toggle Inspector";
-
-/* Filter toolbar item -> tooltip */
-"Toggle the filter bar" = "Toggle the filter bar";
 
 /* Inspector toolbar item -> tooltip */
 "Toggle the torrent inspector" = "Toggle the torrent inspector";
