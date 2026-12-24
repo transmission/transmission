@@ -1498,6 +1498,46 @@ TEST_F(PeerMgrWishlistTest, settingSequentialDownloadResortsCandidates)
     }
 }
 
+TEST_F(PeerMgrWishlistTest, settingSequentialDownloadChangesWhetherPieceOrderBeatsCompletion)
+{
+    auto mediator = MockMediator{};
+
+    // setup: three pieces that we want and a peer has.
+    // We have half of the middle one.
+    mediator.block_span_[0] = { .begin = 0, .end = 100 };
+    mediator.block_span_[1] = { .begin = 100, .end = 200 };
+    mediator.block_span_[2] = { .begin = 200, .end = 300 };
+    for (tr_piece_index_t i = 0; i < mediator.piece_count(); ++i)
+    {
+        mediator.client_wants_piece_.insert(i);
+        mediator.piece_replication_[i] = 1;
+    }
+    for (tr_block_index_t block = 100; block < 150; ++block)
+    {
+        mediator.client_has_block_.insert(block);
+    }
+
+    auto wishlist = Wishlist{ mediator };
+    auto const first_requested_block = [&wishlist]()
+    {
+        auto const spans = wishlist.next(1, PeerHasAllPieces);
+        return std::empty(spans) ? tr_block_index_t{ 300 } : spans.front().begin;
+    };
+
+    // the piece that is closest to completion goes first
+    EXPECT_EQ(150U, first_requested_block());
+
+    // in sequential mode, the first piece goes first
+    mediator.is_sequential_download_ = true;
+    wishlist.on_sequential_download_changed();
+    EXPECT_EQ(0U, first_requested_block());
+
+    // and back again
+    mediator.is_sequential_download_ = false;
+    wishlist.on_sequential_download_changed();
+    EXPECT_EQ(150U, first_requested_block());
+}
+
 TEST_F(PeerMgrWishlistTest, sequentialDownloadFromPieceResortsCandidates)
 {
     auto const get_spans = [](size_t n_wanted)
