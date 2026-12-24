@@ -389,7 +389,7 @@ public:
                   tor_.got_bad_piece_.connect_scoped([this](tr_torrent*, tr_piece_index_t piece)
                                                      { wishlist_.on_got_bad_piece(piece); }),
                   tor_.lost_piece_.connect_scoped([this](tr_torrent*, tr_piece_index_t piece)
-                                                  { wishlist_.on_got_bad_piece(piece); }),
+                                                  { wishlist_.on_lost_piece(piece); }),
                   swarm_.got_bitfield.connect_scoped([this](tr_torrent*, tr_bitfield const& bitfield)
                                                      { wishlist_.on_got_bitfield(bitfield); }),
                   swarm_.got_block.connect_scoped([this](tr_torrent*, tr_block_index_t block)
