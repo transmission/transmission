@@ -837,7 +837,9 @@ private:
     void on_torrent_done()
     {
         std::ranges::for_each(peers, [](auto const& peer) { peer->set_interested(false); });
-        wishlist_controller.reset();
+
+        // Keep `wishlist_controller`: a torrent that is done can still need
+        // more pieces, e.g. when the user wants another one of its files.
     }
 
     void on_swarm_is_all_upload_only()

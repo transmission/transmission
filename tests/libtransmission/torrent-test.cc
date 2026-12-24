@@ -23,12 +23,15 @@
 
 #include <libtransmission/transmission.h>
 
+#include <libtransmission/bitfield.h>
 #include <libtransmission/block-info.h>
 #include <libtransmission/error.h>
 #include <libtransmission/file.h>
 #include <libtransmission/inout.h>
 #include <libtransmission/log.h>
 #include <libtransmission/makemeta.h>
+#include <libtransmission/peer-common.h>
+#include <libtransmission/peer-mgr.h>
 #include <libtransmission/session.h>
 #include <libtransmission/torrent-ctor.h>
 #include <libtransmission/torrent.h>
@@ -268,6 +271,8 @@ protected:
 
         auto builder = tr_metainfo_builder{ top };
         EXPECT_TRUE(builder.set_piece_size(PieceSize));
+        // pieces are only requested if a peer or webseed has them. Nothing listens on this port.
+        builder.set_webseeds({ "http://127.0.0.1:1/" });
         EXPECT_FALSE(builder.make_checksums().get());
 
         auto ctor = tr_ctor{ session_ };
@@ -292,7 +297,94 @@ protected:
         done.get_future().wait();
     }
 
+    // Changes a piece on disk without telling the torrent.
+    static void corruptPiece(tr_torrent const* const tor, tr_piece_index_t const piece)
+    {
+        writePiece(tor, piece, std::string(PieceSize, '\0'));
+    }
+
+    // Puts a piece's data on disk and tells the torrent that all of its blocks have arrived.
+    static void receivePiece(tr_torrent* const tor, tr_piece_index_t const piece)
+    {
+        writePiece(tor, piece, contents(uint64_t{ piece } * PieceSize, PieceSize));
+
+        for (auto [block, end] = tor->block_span_for_piece(piece); block < end; ++block)
+        {
+            tor->on_block_received(block);
+        }
+    }
+
+    // Returns the pieces that would be requested from a peer that has all of them.
+    [[nodiscard]] static std::vector<tr_piece_index_t> requestedPieces(tr_torrent* const tor)
+    {
+        auto pieces = std::vector<tr_piece_index_t>{};
+        auto const peer = MockSeed{ *tor };
+        for (auto const& [begin, end] : tr_peerMgrGetNextRequests(tor, &peer, tor->block_count()))
+        {
+            for (auto block = begin; block < end; ++block)
+            {
+                if (auto const piece = tor->block_loc(block).piece; std::empty(pieces) || pieces.back() != piece)
+                {
+                    pieces.push_back(piece);
+                }
+            }
+        }
+        return pieces;
+    }
+
 private:
+    class MockSeed final : public tr_peer
+    {
+    public:
+        explicit MockSeed(tr_torrent const& tor)
+            : tr_peer{ tor }
+            , has_{ tor.piece_count() }
+        {
+            has_.set_has_all();
+        }
+
+        [[nodiscard]] Speed get_piece_speed(uint64_t /*now*/, tr_direction /*direction*/) const override
+        {
+            return {};
+        }
+
+        [[nodiscard]] std::string display_name() const override
+        {
+            return "seed";
+        }
+
+        [[nodiscard]] tr_bitfield const& has() const noexcept override
+        {
+            return has_;
+        }
+
+        [[nodiscard]] size_t active_req_count(tr_direction /*direction*/) const noexcept override
+        {
+            return {};
+        }
+
+        void request_blocks(tr_block_span_t const* /*block_spans*/, size_t /*n_spans*/) override
+        {
+        }
+
+        void ban() override
+        {
+        }
+
+    private:
+        tr_bitfield has_;
+    };
+
+    static void writePiece(tr_torrent const* const tor, tr_piece_index_t const piece, std::string_view const data)
+    {
+        auto const file = piece / PiecesPerFile;
+        auto const offset = uint64_t{ piece % PiecesPerFile } * PieceSize;
+        auto const fd = tr_sys_file_open(tr_torrentFindFile(tor, file), TR_SYS_FILE_WRITE, 0600);
+        ASSERT_NE(TR_BAD_SYS_FILE, fd);
+        EXPECT_TRUE(tr_sys_file_write_at(fd, std::data(data), std::size(data), offset, nullptr));
+        EXPECT_TRUE(tr_sys_file_close(fd));
+    }
+
     // The torrent's data in [offset, offset + size). Has no zeros, and differs from piece to piece.
     [[nodiscard]] static std::string contents(uint64_t const offset, uint64_t const size)
     {
@@ -321,6 +413,36 @@ TEST_F(TorrentDataTest, readFailsIfFileIsTooShort)
             auto buf = std::array<uint8_t, tr_block_info::BlockSize>{};
             EXPECT_EQ(0, tr_ioRead(*tor, session_->openFiles(), tor->piece_loc(0U), buf));
             EXPECT_NE(0, tr_ioRead(*tor, session_->openFiles(), tor->piece_loc(1U), buf));
+        });
+
+    tr_torrentRemove(tor, false);
+}
+
+TEST_F(TorrentDataTest, fileIsRequestedWhenItIsWantedAfterTorrentIsDone)
+{
+    static auto constexpr File = tr_file_index_t{ 1U };
+    static auto constexpr FirstFilePiece = tr_piece_index_t{ 0U };
+    static auto constexpr SecondFilePiece = tr_piece_index_t{ PiecesPerFile };
+
+    // each file misses a piece, and only the first file is wanted
+    auto* const tor = createSeed();
+    corruptPiece(tor, FirstFilePiece);
+    corruptPiece(tor, SecondFilePiece);
+    blockingTorrentVerify(tor);
+    tr_torrentSetFileDLs(tor, &File, 1U, false);
+    tr_torrentStartNow(tor);
+
+    runInSessionThread(
+        [&]()
+        {
+            EXPECT_FALSE(tor->is_done());
+            receivePiece(tor, FirstFilePiece);
+            tor->do_idle_work();
+            EXPECT_TRUE(tor->is_done());
+
+            tr_torrentSetFileDLs(tor, &File, 1U, true);
+            EXPECT_FALSE(tor->is_done());
+            EXPECT_EQ(std::vector{ SecondFilePiece }, requestedPieces(tor));
         });
 
     tr_torrentRemove(tor, false);
