@@ -1266,6 +1266,7 @@ private:
         if (!is_bootstrapping)
         {
             set_dirty();
+            is_repairing_ = is_repairing_ && !wanted;
             recheck_completeness();
         }
     }
@@ -1449,6 +1450,10 @@ private:
     bool finished_seeding_by_idle_ = false;
 
     bool needs_completeness_check_ = true;
+
+    // True if the torrent was done until some of its pieces failed their
+    // checksum test. Getting them back does not count as a new download.
+    bool is_repairing_ = false;
 
     bool sequential_download_ = false;
 

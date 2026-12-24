@@ -1853,7 +1853,6 @@ void tr_torrent::recheck_completeness()
 
     if (auto const new_completeness = completion_.status(); completeness_ != new_completeness)
     {
-        bool const recent_change = bytes_downloaded_.during_this_session() != 0U;
         bool const was_running = is_running();
 
         if (new_completeness != TR_LEECH && was_running && session->shouldFullyVerifyCompleteTorrents())
@@ -1871,6 +1870,9 @@ void tr_torrent::recheck_completeness()
 
         completeness_ = new_completeness;
 
+        bool const is_repaired = is_done() && std::exchange(is_repairing_, false);
+        bool const recent_change = bytes_downloaded_.during_this_session() != 0U && !is_repaired;
+
         if (is_done())
         {
             session->close_torrent_files(id());
@@ -1882,7 +1884,11 @@ void tr_torrent::recheck_completeness()
                 // No completed is sent if the file was complete when started.
                 tr_announcerTorrentCompleted(this);
             }
-            date_done_ = tr_time();
+
+            if (!is_repaired)
+            {
+                date_done_ = tr_time();
+            }
 
             if (current_dir() == incomplete_dir())
             {
@@ -1892,7 +1898,7 @@ void tr_torrent::recheck_completeness()
             done_(this, recent_change);
         }
 
-        session->onTorrentCompletenessChanged(id(), completeness_, was_running);
+        session->onTorrentCompletenessChanged(id(), completeness_, was_running && !is_repaired);
 
         set_dirty();
         mark_changed();
@@ -1900,7 +1906,11 @@ void tr_torrent::recheck_completeness()
         if (is_done())
         {
             save_resume_file();
-            callScriptIfEnabled(this, TR_SCRIPT_ON_TORRENT_DONE);
+
+            if (!is_repaired)
+            {
+                callScriptIfEnabled(this, TR_SCRIPT_ON_TORRENT_DONE);
+            }
         }
     }
 }
@@ -2610,6 +2620,7 @@ void tr_torrent::mark_changed()
             this,
             fmt::format(fmt::runtime(_("Piece #{piece} is corrupt, downloading it again")), fmt::arg("piece", piece)));
         set_has_piece(piece, false);
+        is_repairing_ = is_repairing_ || is_done();
         set_needs_completeness_check();
         lost_piece_(this, piece);
     }

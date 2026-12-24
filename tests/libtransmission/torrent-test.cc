@@ -323,6 +323,16 @@ protected:
         tr_torrent::ResumeHelper{ *tor }.load_checked_pieces(tr_bitfield{ tor->piece_count() }, std::data(mtimes));
     }
 
+    static void setDateDone(tr_torrent* const tor, time_t const when)
+    {
+        tr_torrent::ResumeHelper{ *tor }.load_date_done(when);
+    }
+
+    [[nodiscard]] static time_t dateDone(tr_torrent* const tor)
+    {
+        return tr_torrent::ResumeHelper{ *tor }.date_done();
+    }
+
     // Returns the pieces that would be requested from a peer that has all of them.
     [[nodiscard]] static std::vector<tr_piece_index_t> requestedPieces(tr_torrent* const tor)
     {
@@ -482,6 +492,67 @@ TEST_F(TorrentDataTest, pieceThatFailsItsLazyCheckAfterTorrentIsDoneIsRequested)
             tor->do_idle_work();
             EXPECT_FALSE(tor->is_done());
             EXPECT_EQ(std::vector{ SecondPiece }, requestedPieces(tor));
+        });
+
+    tr_torrentRemove(tor, false);
+}
+
+TEST_F(TorrentDataTest, repairedTorrentIsNotANewDownload)
+{
+    static auto constexpr File = tr_file_index_t{ 1U };
+    static auto constexpr FirstPiece = tr_piece_index_t{ 0U };
+    static auto constexpr SecondPiece = tr_piece_index_t{ PiecesPerFile };
+    static auto constexpr DateDone = time_t{ 1000 };
+
+    auto* const tor = createSeed();
+    tr_torrentStartNow(tor);
+
+    runInSessionThread(
+        [&]()
+        {
+            auto new_downloads = std::vector<bool>{};
+            auto const done_tag = tor->done_.connect_scoped([&new_downloads](tr_torrent*, bool is_new_download)
+                                                            { new_downloads.push_back(is_new_download); });
+            auto notifications = std::vector<bool>{};
+            session_->setTorrentCompletenessCallback(
+                [&notifications](tr_torrent_id_t, tr_completeness completeness, bool was_running)
+                {
+                    if (completeness != TR_LEECH)
+                    {
+                        notifications.push_back(was_running);
+                    }
+                });
+
+            setDateDone(tor, DateDone);
+            tor->bytes_downloaded_ += PieceSize;
+            corruptPiece(tor, FirstPiece);
+            corruptPiece(tor, SecondPiece);
+            forgetCheckedPieces(tor);
+
+            // a piece fails its lazy check and is downloaded again
+            EXPECT_FALSE(tor->ensure_piece_is_checked(FirstPiece));
+            tor->do_idle_work();
+            EXPECT_FALSE(tor->is_done());
+            receivePiece(tor, FirstPiece);
+            tor->do_idle_work();
+            EXPECT_TRUE(tor->is_done());
+            EXPECT_EQ(std::vector{ false }, new_downloads);
+            EXPECT_EQ(std::vector{ false }, notifications);
+            EXPECT_EQ(DateDone, dateDone(tor));
+
+            // but it is a new download if the user wants another file in the meantime
+            EXPECT_FALSE(tor->ensure_piece_is_checked(SecondPiece));
+            tor->do_idle_work();
+            EXPECT_FALSE(tor->is_done());
+            tr_torrentSetFileDLs(tor, &File, 1U, true);
+            receivePiece(tor, SecondPiece);
+            tor->do_idle_work();
+            EXPECT_TRUE(tor->is_done());
+            EXPECT_EQ((std::vector{ false, true }), new_downloads);
+            EXPECT_EQ((std::vector{ false, true }), notifications);
+            EXPECT_NE(DateDone, dateDone(tor));
+
+            session_->setTorrentCompletenessCallback({});
         });
 
     tr_torrentRemove(tor, false);
