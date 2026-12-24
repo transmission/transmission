@@ -2249,6 +2249,16 @@ void tr_torrent::on_piece_failed(tr_piece_index_t const piece)
     got_bad_piece_(this, piece);
 }
 
+void tr_torrent::on_piece_unreadable(tr_piece_index_t const piece)
+{
+    // Not counted as corrupt and no peer is blamed: nothing shows its data is wrong.
+    // Stop, as a failed write does: downloading it again could loop forever.
+    error().set_local_error(
+        fmt::format(fmt::runtime(_("Couldn't read piece #{piece} after downloading it")), fmt::arg("piece", piece)));
+    set_has_piece(piece, false);
+    stop_soon();
+}
+
 void tr_torrent::on_block_received(tr_block_index_t const block)
 {
     TR_ASSERT(session->am_in_session_thread());
@@ -2280,7 +2290,11 @@ void tr_torrent::on_block_received(tr_block_index_t const block)
             continue;
         }
 
-        if (check_piece(piece).value_or(false))
+        if (auto const pass = check_piece(piece); !pass)
+        {
+            on_piece_unreadable(piece);
+        }
+        else if (*pass)
         {
             on_piece_completed(piece);
         }

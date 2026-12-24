@@ -308,7 +308,12 @@ protected:
     static void receivePiece(tr_torrent* const tor, tr_piece_index_t const piece)
     {
         writePiece(tor, piece, contents(uint64_t{ piece } * PieceSize, PieceSize));
+        receiveBlocks(tor, piece);
+    }
 
+    // Tells the torrent that all of a piece's blocks have arrived, which makes it test the piece.
+    static void receiveBlocks(tr_torrent* const tor, tr_piece_index_t const piece)
+    {
         for (auto [block, end] = tor->block_span_for_piece(piece); block < end; ++block)
         {
             tor->on_block_received(block);
@@ -595,6 +600,49 @@ TEST_F(TorrentDataTest, missingPieceIsKeptByItsLazyCheck)
 
             EXPECT_FALSE(tor->ensure_piece_is_checked(MissingPiece));
             EXPECT_TRUE(tor->has_piece(MissingPiece));
+        });
+
+    tr_torrentRemove(tor, false);
+}
+
+TEST_F(TorrentDataTest, onlyPieceThatCanBeReadIsCountedAsCorrupt)
+{
+    static auto constexpr File = tr_file_index_t{ 1U };
+    static auto constexpr CorruptPiece = tr_piece_index_t{ 0U };
+    static auto constexpr MissingPiece = tr_piece_index_t{ PiecesPerFile };
+
+    auto* const tor = createSeed();
+    corruptPiece(tor, CorruptPiece);
+    EXPECT_TRUE(tr_sys_path_remove(tr_torrentFindFile(tor, File)));
+    blockingTorrentVerify(tor);
+    tr_torrentStartNow(tor);
+
+    runInSessionThread(
+        [&]()
+        {
+            auto bad_pieces = std::vector<tr_piece_index_t>{};
+            auto const bad_tag = tor->got_bad_piece_.connect_scoped([&bad_pieces](tr_torrent*, tr_piece_index_t piece)
+                                                                    { bad_pieces.push_back(piece); });
+
+            // the downloaded data is wrong, so the piece is tried again
+            receiveBlocks(tor, CorruptPiece);
+            EXPECT_FALSE(tor->has_piece(CorruptPiece));
+            EXPECT_EQ(std::vector{ CorruptPiece }, bad_pieces);
+            EXPECT_EQ(PieceSize, tor->bytes_corrupt_.ever());
+            EXPECT_FALSE(tor->error().is_local_error());
+            tor->do_idle_work();
+            EXPECT_TRUE(tor->is_running());
+
+            // The piece cannot be read back. Nothing shows that its data is
+            // wrong, so it is not reported as bad, which blames peers.
+            // The torrent stops, because trying again could go on forever.
+            receiveBlocks(tor, MissingPiece);
+            EXPECT_FALSE(tor->has_piece(MissingPiece));
+            EXPECT_EQ(std::vector{ CorruptPiece }, bad_pieces);
+            EXPECT_EQ(PieceSize, tor->bytes_corrupt_.ever());
+            EXPECT_TRUE(tor->error().is_local_error());
+            tor->do_idle_work();
+            EXPECT_FALSE(tor->is_running());
         });
 
     tr_torrentRemove(tor, false);
