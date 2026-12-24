@@ -2,6 +2,8 @@
 // It may be used under the MIT (SPDX: MIT) license.
 // License text can be found in the licenses/ folder.
 
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+
 #import "CocoaCompatibility.h"
 
 #import "TorrentTableView.h"
@@ -26,6 +28,37 @@ static NSInteger const kMaxGroup = 999999;
 static CGFloat const kErrorImageSize = 20.0;
 
 static NSTimeInterval const kToggleProgressSeconds = 0.175;
+
+static NSString* fileSymbolName(Torrent* torrent)
+{
+    if (torrent.magnet)
+    {
+        return @"link";
+    }
+    if (torrent.folder)
+    {
+        return @"folder";
+    }
+
+    UTType* type = [UTType typeWithFilenameExtension:torrent.name.pathExtension];
+    if ([type conformsToType:UTTypeAudio])
+    {
+        return @"music.note";
+    }
+    if ([type conformsToType:UTTypeAudiovisualContent])
+    {
+        return @"film";
+    }
+    if ([type conformsToType:UTTypeDiskImage])
+    {
+        return @"opticaldisc";
+    }
+    if ([type conformsToType:UTTypeArchive])
+    {
+        return @"doc.zipper";
+    }
+    return @"doc";
+}
 
 @interface NSIndexSet (Transmission)
 - (NSIndexSet*)symmetricDifference:(NSIndexSet*)otherSet;
@@ -106,6 +139,7 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
         _piecesBarPercent = [_fDefaults boolForKey:@"PiecesBar"] ? 1.0 : 0.0;
 
         self.style = NSTableViewStyleFullWidth;
+        self.gridStyleMask = NSTableViewSolidHorizontalGridLineMask;
     }
 
     return self;
@@ -189,9 +223,18 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
     }];
 }
 
-- (BOOL)usesAlternatingRowBackgroundColors
+//keep the empty area below the last row free of grid lines
+- (void)drawGridInClipRect:(NSRect)clipRect
 {
-    return ![self.fDefaults boolForKey:@"SmallView"];
+    if (self.numberOfRows > 0)
+    {
+        CGFloat const rowsBottom = NSMaxY([self rectOfRow:self.numberOfRows - 1]);
+        clipRect.size.height = MIN(NSHeight(clipRect), rowsBottom - NSMinY(clipRect));
+        if (NSHeight(clipRect) > 0)
+        {
+            [super drawGridInClipRect:clipRect];
+        }
+    }
 }
 
 - (BOOL)isGroupCollapsed:(NSInteger)value
@@ -280,29 +323,24 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
         else
         {
             torrentCell = [outlineView makeViewWithIdentifier:@"TorrentCell" owner:self];
-            torrentCell.fTorrentProgressField.stringValue = torrent.progressString;
+            NSString* const progressString = torrent.progressString;
+            torrentCell.fTorrentProgressField.stringValue = progressString;
+            torrentCell.fTorrentProgressField.toolTip = progressString;
+            torrentCell.fTorrentRateField.stringValue = torrent.rateString;
 
             // set torrent icon and error badge
-            NSImage* fileImage = torrent.icon;
+            NSImage* fileImage = [NSImage tileWithSymbol:fileSymbolName(torrent) size:kFileTileSize
+                                            cornerRadius:kFileTileCornerRadius
+                                               tintColor:NSColor.secondaryLabelColor
+                                                    fill:NSColor.quaternaryLabelColor
+                                accessibilityDescription:nil];
             if (error)
             {
-                NSRect frame = torrentCell.fIconView.frame;
-                NSImage* resultImage = [[NSImage alloc] initWithSize:frame.size];
-                [resultImage lockFocus];
-
-                // draw fileImage
-                [fileImage drawAtPoint:NSZeroPoint fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1.0];
-
-                // overlay error badge
-                NSImage* errorImage = [NSImage imageNamed:NSImageNameCaution];
-                NSRect const errorRect = NSMakeRect(frame.origin.x, 0, kErrorImageSize, kErrorImageSize);
-                [errorImage drawInRect:errorRect fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1.0
-                        respectFlipped:YES
-                                 hints:nil];
-
-                [resultImage unlockFocus];
-
-                torrentCell.fIconView.image = resultImage;
+                torrentCell.fIconView.image = [NSImage imageWithSize:fileImage.size flipped:NO drawingHandler:^BOOL(NSRect rect) {
+                    [fileImage drawInRect:rect];
+                    [[NSImage imageNamed:NSImageNameCaution] drawInRect:NSMakeRect(0, 0, kErrorImageSize, kErrorImageSize)];
+                    return YES;
+                }];
             }
             else
             {
@@ -321,7 +359,9 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
                     status = self.fHoverEventDict[@"string"];
                 }
             }
-            torrentCell.fTorrentStatusField.stringValue = status ?: torrent.statusString;
+            NSString* const statusString = torrent.statusString;
+            torrentCell.fTorrentStatusField.stringValue = status ?: statusString;
+            torrentCell.fTorrentStatusField.toolTip = statusString;
         }
 
         torrentCell.fTorrentTableView = self;
@@ -604,7 +644,7 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
 
     if (firstChar == 'f' && event.modifierFlags & NSEventModifierFlagOption && event.modifierFlags & NSEventModifierFlagCommand)
     {
-        [self.fController focusFilterField];
+        [self.fController focusFilterField:nil];
     }
     else if (firstChar == ' ')
     {

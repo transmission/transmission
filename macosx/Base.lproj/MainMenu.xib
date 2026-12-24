@@ -31,7 +31,7 @@
                             <rect key="frame" x="0.0" y="0.0" width="480" height="240"/>
                             <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                             <subviews>
-                                <outlineView verticalHuggingPriority="750" allowsExpansionToolTips="YES" alternatingRowBackgroundColors="YES" columnReordering="NO" columnResizing="NO" autosaveColumns="NO" rowHeight="62" rowSizeStyle="automatic" viewBased="YES" indentationPerLevel="16" indentationMarkerFollowsCell="NO" autoresizesOutlineColumn="YES" outlineTableColumn="3093" id="3091" customClass="TorrentTableView">
+                                <outlineView verticalHuggingPriority="750" allowsExpansionToolTips="YES" columnReordering="NO" columnResizing="NO" autosaveColumns="NO" rowHeight="62" rowSizeStyle="automatic" viewBased="YES" indentationPerLevel="16" indentationMarkerFollowsCell="NO" autoresizesOutlineColumn="YES" outlineTableColumn="3093" id="3091" customClass="TorrentTableView">
                                     <rect key="frame" x="0.0" y="0.0" width="480" height="240"/>
                                     <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                                     <size key="intercellSpacing" width="2" height="3"/>
@@ -146,8 +146,8 @@
                                                         <imageView horizontalHuggingPriority="251" verticalHuggingPriority="251" translatesAutoresizingMaskIntoConstraints="NO" id="WTV-L6-lc2">
                                                             <rect key="frame" x="13" y="13" width="36" height="36"/>
                                                             <constraints>
-                                                                <constraint firstAttribute="height" constant="36" id="Qka-wO-mv5"/>
-                                                                <constraint firstAttribute="width" constant="36" id="tDk-n4-lHb"/>
+                                                                <constraint firstAttribute="height" constant="38" id="Qka-wO-mv5"/>
+                                                                <constraint firstAttribute="width" constant="38" id="tDk-n4-lHb"/>
                                                             </constraints>
                                                             <imageCell key="cell" refusesFirstResponder="YES" alignment="left" imageScaling="proportionallyDown" image="NSFolder" id="WGQ-kl-WZm"/>
                                                         </imageView>
@@ -157,7 +157,7 @@
                                                                 <textField focusRingType="none" horizontalHuggingPriority="1000" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="gIX-h2-fIl">
                                                                     <rect key="frame" x="-2" y="0.0" width="29" height="15"/>
                                                                     <textFieldCell key="cell" lineBreakMode="truncatingMiddle" title="Title" id="y9O-gd-sXA">
-                                                                        <font key="font" metaFont="cellTitle"/>
+                                                                        <font key="font" metaFont="systemMedium" size="13"/>
                                                                         <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
                                                                         <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
                                                                     </textFieldCell>
@@ -180,28 +180,32 @@
                                                                 <real value="3.4028234663852886e+38"/>
                                                             </customSpacing>
                                                         </stackView>
-                                                        <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="7sy-Kk-M9Y">
+                                                        <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" horizontalCompressionResistancePriority="240" translatesAutoresizingMaskIntoConstraints="NO" id="7sy-Kk-M9Y">
                                                             <rect key="frame" x="63" y="30" width="344" height="13"/>
-                                                            <textFieldCell key="cell" controlSize="small" lineBreakMode="truncatingMiddle" allowsUndo="NO" title="Progress" id="oSz-TE-8jj">
-                                                                <font key="font" metaFont="system" size="10"/>
+                                                            <textFieldCell key="cell" controlSize="small" lineBreakMode="truncatingTail" allowsUndo="NO" title="Progress" id="oSz-TE-8jj">
+                                                                <font key="font" metaFont="smallSystem"/>
                                                                 <color key="textColor" name="secondaryLabelColor" catalog="System" colorSpace="catalog"/>
                                                                 <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
                                                             </textFieldCell>
                                                         </textField>
-                                                        <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="J4v-0p-u4L">
+                                                        <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" horizontalCompressionResistancePriority="250" translatesAutoresizingMaskIntoConstraints="NO" id="J4v-0p-u4L">
                                                             <rect key="frame" x="63" y="1" width="344" height="13"/>
                                                             <textFieldCell key="cell" controlSize="small" lineBreakMode="truncatingMiddle" allowsUndo="NO" title="Status" id="lmp-Y3-ZQO">
-                                                                <font key="font" metaFont="system" size="10"/>
+                                                                <font key="font" metaFont="smallSystem"/>
                                                                 <color key="textColor" name="secondaryLabelColor" catalog="System" colorSpace="catalog"/>
                                                                 <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
                                                             </textFieldCell>
                                                         </textField>
                                                         <button horizontalHuggingPriority="1000" verticalHuggingPriority="750" horizontalCompressionResistancePriority="1000" translatesAutoresizingMaskIntoConstraints="NO" id="kNl-5i-USx" customClass="TorrentCellControlButton">
                                                             <rect key="frame" x="419" y="15" width="14" height="14"/>
-                                                            <buttonCell key="cell" type="square" bezelStyle="shadowlessSquare" image="ResumeOff" imagePosition="only" alignment="center" lineBreakMode="truncatingTail" state="on" imageScaling="proportionallyDown" inset="2" id="oxr-Hn-H15">
+                                                            <buttonCell key="cell" type="square" bezelStyle="shadowlessSquare" image="ResumeOff" imagePosition="only" alignment="center" lineBreakMode="truncatingTail" state="on" imageScaling="proportionallyUpOrDown" inset="2" id="oxr-Hn-H15">
                                                                 <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
                                                                 <font key="font" metaFont="system"/>
                                                             </buttonCell>
+                                                            <constraints>
+                                                                <constraint firstAttribute="width" constant="30" id="kNl-Tr-w24"/>
+                                                                <constraint firstAttribute="height" constant="30" id="kNl-Tr-h24"/>
+                                                            </constraints>
                                                             <connections>
                                                                 <outlet property="torrentCell" destination="7Ic-8y-f3v" id="BrY-70-Qul"/>
                                                             </connections>
@@ -213,8 +217,8 @@
                                                                 <font key="font" metaFont="system"/>
                                                             </buttonCell>
                                                             <constraints>
-                                                                <constraint firstAttribute="width" constant="16" id="WLP-JK-i9A"/>
-                                                                <constraint firstAttribute="height" constant="16" id="bMb-uB-fO6"/>
+                                                                <constraint firstAttribute="width" constant="38" id="WLP-JK-i9A"/>
+                                                                <constraint firstAttribute="height" constant="38" id="bMb-uB-fO6"/>
                                                             </constraints>
                                                             <connections>
                                                                 <outlet property="torrentCell" destination="7Ic-8y-f3v" id="sNJ-lh-B90"/>
@@ -222,14 +226,26 @@
                                                         </button>
                                                         <button horizontalHuggingPriority="1000" verticalHuggingPriority="750" horizontalCompressionResistancePriority="1000" translatesAutoresizingMaskIntoConstraints="NO" id="k5I-MN-hYk" customClass="TorrentCellRevealButton">
                                                             <rect key="frame" x="436" y="15" width="14" height="14"/>
-                                                            <buttonCell key="cell" type="square" bezelStyle="shadowlessSquare" image="RevealOff" imagePosition="only" alignment="center" lineBreakMode="truncatingTail" state="on" imageScaling="proportionallyDown" inset="2" id="WF0-QY-3DO">
+                                                            <buttonCell key="cell" type="square" bezelStyle="shadowlessSquare" image="RevealOff" imagePosition="only" alignment="center" lineBreakMode="truncatingTail" state="on" imageScaling="proportionallyUpOrDown" inset="2" id="WF0-QY-3DO">
                                                                 <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
                                                                 <font key="font" metaFont="system"/>
                                                             </buttonCell>
+                                                            <constraints>
+                                                                <constraint firstAttribute="width" constant="30" id="k5I-Tr-w24"/>
+                                                                <constraint firstAttribute="height" constant="30" id="k5I-Tr-h24"/>
+                                                            </constraints>
                                                             <connections>
                                                                 <outlet property="torrentCell" destination="7Ic-8y-f3v" id="npT-CF-ee4"/>
                                                             </connections>
                                                         </button>
+                                                        <textField focusRingType="none" horizontalHuggingPriority="1000" verticalHuggingPriority="750" horizontalCompressionResistancePriority="1000" translatesAutoresizingMaskIntoConstraints="NO" id="rAt-Tr-01f">
+                                                            <rect key="frame" x="363" y="44" width="44" height="14"/>
+                                                            <textFieldCell key="cell" controlSize="small" lineBreakMode="clipping" alignment="right" title="Rate" id="rAt-Tr-02c">
+                                                                <font key="font" metaFont="smallSystem"/>
+                                                                <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
+                                                                <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
+                                                            </textFieldCell>
+                                                        </textField>
                                                         <customView translatesAutoresizingMaskIntoConstraints="NO" id="Ifq-ub-ay4">
                                                             <rect key="frame" x="65" y="15" width="340" height="14"/>
                                                             <constraints>
@@ -242,21 +258,22 @@
                                                         <constraint firstItem="WTV-L6-lc2" firstAttribute="leading" secondItem="FLl-ue-i20" secondAttribute="trailing" constant="3" id="8e4-oE-Kzh"/>
                                                         <constraint firstItem="J4v-0p-u4L" firstAttribute="top" secondItem="Ifq-ub-ay4" secondAttribute="bottom" constant="1" id="AyP-y5-tmL"/>
                                                         <constraint firstItem="Ifq-ub-ay4" firstAttribute="leading" secondItem="vYS-eL-CGb" secondAttribute="leading" id="Dyg-7e-eOb"/>
-                                                        <constraint firstItem="kNl-5i-USx" firstAttribute="centerY" secondItem="Ifq-ub-ay4" secondAttribute="centerY" id="F2k-wy-sR2"/>
+                                                        <constraint firstItem="kNl-5i-USx" firstAttribute="centerY" secondItem="7Ic-8y-f3v" secondAttribute="centerY" id="F2k-wy-sR2"/>
                                                         <constraint firstItem="WTV-L6-lc2" firstAttribute="centerY" secondItem="FLl-ue-i20" secondAttribute="centerY" id="FXq-kY-5ny"/>
                                                         <constraint firstItem="FLl-ue-i20" firstAttribute="leading" secondItem="7Ic-8y-f3v" secondAttribute="leading" id="Fu9-kh-dtb"/>
-                                                        <constraint firstItem="Ifq-ub-ay4" firstAttribute="trailing" secondItem="7sy-Kk-M9Y" secondAttribute="trailing" id="KFR-7d-Sjr"/>
                                                         <constraint firstAttribute="trailing" secondItem="k5I-MN-hYk" secondAttribute="trailing" constant="8" id="NRQ-sA-ng6"/>
-                                                        <constraint firstItem="vYS-eL-CGb" firstAttribute="top" secondItem="7Ic-8y-f3v" secondAttribute="top" constant="3" id="QtZ-VZ-lRO"/>
+                                                        <constraint firstItem="vYS-eL-CGb" firstAttribute="top" secondItem="7Ic-8y-f3v" secondAttribute="top" constant="8" id="QtZ-VZ-lRO"/>
                                                         <constraint firstItem="Rxb-qW-x6p" firstAttribute="centerX" secondItem="WTV-L6-lc2" secondAttribute="centerX" id="Uyo-j3-TSH"/>
-                                                        <constraint firstItem="Ifq-ub-ay4" firstAttribute="top" secondItem="7sy-Kk-M9Y" secondAttribute="bottom" constant="1" id="XRq-cM-zeI"/>
-                                                        <constraint firstItem="Ifq-ub-ay4" firstAttribute="trailing" relation="greaterThanOrEqual" secondItem="vYS-eL-CGb" secondAttribute="trailing" id="b7f-KU-XuC"/>
                                                         <constraint firstItem="kNl-5i-USx" firstAttribute="leading" secondItem="Ifq-ub-ay4" secondAttribute="trailing" constant="14" id="b80-qd-DxN"/>
                                                         <constraint firstItem="vYS-eL-CGb" firstAttribute="leading" secondItem="WTV-L6-lc2" secondAttribute="trailing" constant="16" id="bhS-IK-CO7"/>
-                                                        <constraint firstItem="7sy-Kk-M9Y" firstAttribute="top" secondItem="vYS-eL-CGb" secondAttribute="bottom" constant="1" id="fDS-sV-lfi"/>
-                                                        <constraint firstItem="k5I-MN-hYk" firstAttribute="leading" secondItem="kNl-5i-USx" secondAttribute="trailing" constant="3" id="fsy-23-flK"/>
-                                                        <constraint firstItem="J4v-0p-u4L" firstAttribute="trailing" secondItem="Ifq-ub-ay4" secondAttribute="trailing" id="j5C-sr-mIK"/>
-                                                        <constraint firstItem="7sy-Kk-M9Y" firstAttribute="leading" secondItem="Ifq-ub-ay4" secondAttribute="leading" id="utw-yR-w0F"/>
+                                                        <constraint firstItem="k5I-MN-hYk" firstAttribute="leading" secondItem="kNl-5i-USx" secondAttribute="trailing" constant="6" id="fsy-23-flK"/>
+                                                        <constraint firstItem="Ifq-ub-ay4" firstAttribute="top" secondItem="vYS-eL-CGb" secondAttribute="bottom" constant="1" id="rDs-Tr-01a"/>
+                                                        <constraint firstItem="7sy-Kk-M9Y" firstAttribute="trailing" secondItem="Ifq-ub-ay4" secondAttribute="trailing" id="rDs-Tr-02a"/>
+                                                        <constraint firstItem="7sy-Kk-M9Y" firstAttribute="firstBaseline" secondItem="J4v-0p-u4L" secondAttribute="firstBaseline" id="rDs-Tr-03a"/>
+                                                        <constraint firstItem="7sy-Kk-M9Y" firstAttribute="leading" relation="greaterThanOrEqual" secondItem="J4v-0p-u4L" secondAttribute="trailing" constant="12" id="rDs-Tr-04a"/>
+                                                        <constraint firstItem="rAt-Tr-01f" firstAttribute="trailing" secondItem="Ifq-ub-ay4" secondAttribute="trailing" id="rDs-Tr-05a"/>
+                                                        <constraint firstItem="rAt-Tr-01f" firstAttribute="centerY" secondItem="vYS-eL-CGb" secondAttribute="centerY" id="rDs-Tr-06a"/>
+                                                        <constraint firstItem="rAt-Tr-01f" firstAttribute="leading" relation="greaterThanOrEqual" secondItem="vYS-eL-CGb" secondAttribute="trailing" constant="12" id="rDs-Tr-07a"/>
                                                         <constraint firstItem="J4v-0p-u4L" firstAttribute="leading" secondItem="Ifq-ub-ay4" secondAttribute="leading" id="vQR-NJ-Twe"/>
                                                         <constraint firstItem="k5I-MN-hYk" firstAttribute="centerY" secondItem="kNl-5i-USx" secondAttribute="centerY" id="xjv-n4-F1m"/>
                                                         <constraint firstItem="Rxb-qW-x6p" firstAttribute="centerY" secondItem="WTV-L6-lc2" secondAttribute="centerY" id="y0a-c5-pYS"/>
@@ -272,6 +289,7 @@
                                                         <outlet property="fTorrentPriorityViewWidthConstraint" destination="jRb-Kc-aSX" id="tEJ-L9-33e"/>
                                                         <outlet property="fTorrentProgressBarView" destination="Ifq-ub-ay4" id="rEw-BU-47h"/>
                                                         <outlet property="fTorrentProgressField" destination="7sy-Kk-M9Y" id="nk4-R3-1Wv"/>
+                                                        <outlet property="fTorrentRateField" destination="rAt-Tr-01f" id="rAt-Tr-03o"/>
                                                         <outlet property="fTorrentStatusField" destination="J4v-0p-u4L" id="nqa-rT-XUI"/>
                                                         <outlet property="fTorrentTitleField" destination="gIX-h2-fIl" id="h3s-C4-XNT"/>
                                                     </connections>
@@ -361,8 +379,8 @@
                                                                 <font key="font" metaFont="system"/>
                                                             </buttonCell>
                                                             <constraints>
-                                                                <constraint firstAttribute="width" constant="14" id="hQW-cC-Lp7"/>
-                                                                <constraint firstAttribute="height" constant="14" id="jWF-m2-n6g"/>
+                                                                <constraint firstAttribute="width" constant="18" id="hQW-cC-Lp7"/>
+                                                                <constraint firstAttribute="height" constant="18" id="jWF-m2-n6g"/>
                                                             </constraints>
                                                             <connections>
                                                                 <outlet property="torrentCell" destination="ouH-H8-Otv" id="1mw-p3-MDP"/>
@@ -375,8 +393,8 @@
                                                                 <font key="font" metaFont="system"/>
                                                             </buttonCell>
                                                             <constraints>
-                                                                <constraint firstAttribute="height" constant="14" id="CYn-n4-Daq"/>
-                                                                <constraint firstAttribute="width" constant="14" id="P9R-Cw-RJF"/>
+                                                                <constraint firstAttribute="height" constant="18" id="CYn-n4-Daq"/>
+                                                                <constraint firstAttribute="width" constant="18" id="P9R-Cw-RJF"/>
                                                             </constraints>
                                                             <connections>
                                                                 <outlet property="torrentCell" destination="ouH-H8-Otv" id="zlt-Qk-E34"/>
@@ -444,8 +462,8 @@
                             <textField focusRingType="none" verticalHuggingPriority="750" allowsCharacterPickerTouchBarItem="YES" translatesAutoresizingMaskIntoConstraints="NO" id="2700">
                                 <rect key="frame" x="211" y="5" width="58" height="14"/>
                                 <textFieldCell key="cell" controlSize="small" lineBreakMode="truncatingTail" allowsUndo="NO" sendsActionOnEndEditing="YES" alignment="center" title="Transfers" usesSingleLineMode="YES" id="3049">
-                                    <font key="font" metaFont="smallSystem"/>
-                                    <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
+                                    <font key="font" metaFont="system" size="12"/>
+                                    <color key="textColor" name="secondaryLabelColor" catalog="System" colorSpace="catalog"/>
                                     <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
                                 </textFieldCell>
                             </textField>
@@ -492,7 +510,7 @@
                             <constraint firstItem="2690" firstAttribute="centerY" secondItem="JCm-xb-Dpw" secondAttribute="centerY" id="PS4-Bx-QIF"/>
                             <constraint firstItem="2700" firstAttribute="centerY" secondItem="JCm-xb-Dpw" secondAttribute="centerY" id="RtK-gx-Jsv"/>
                             <constraint firstItem="3435" firstAttribute="centerY" secondItem="JCm-xb-Dpw" secondAttribute="centerY" id="Wid-lz-U1e"/>
-                            <constraint firstAttribute="height" constant="24" id="dyn-PY-CuN"/>
+                            <constraint firstAttribute="height" constant="34" id="dyn-PY-CuN"/>
                             <constraint firstItem="2700" firstAttribute="centerX" secondItem="JCm-xb-Dpw" secondAttribute="centerX" id="hcK-0p-UnE"/>
                             <constraint firstItem="3420" firstAttribute="centerY" secondItem="JCm-xb-Dpw" secondAttribute="centerY" id="usg-NR-gmG"/>
                             <constraint firstItem="3435" firstAttribute="leading" secondItem="JCm-xb-Dpw" secondAttribute="leading" priority="750" constant="8" id="xFe-Hi-hSp"/>
@@ -812,9 +830,15 @@
                                     <action selector="toggleStatusBar:" target="206" id="1224"/>
                                 </connections>
                             </menuItem>
-                            <menuItem title="Hide Filter Bar" keyEquivalent="f" id="1620">
+                            <menuItem title="Hide Sidebar" keyEquivalent="s" id="1620">
+                                <modifierMask key="keyEquivalentModifierMask" control="YES" command="YES"/>
                                 <connections>
                                     <action selector="toggleFilterBar:" target="206" id="1621"/>
+                                </connections>
+                            </menuItem>
+                            <menuItem title="Search Transfers" keyEquivalent="f" id="sRc-Tr-1fM">
+                                <connections>
+                                    <action selector="focusFilterField:" target="206" id="sRc-Tr-2aC"/>
                                 </connections>
                             </menuItem>
                             <menuItem isSeparatorItem="YES" id="1293">
@@ -1048,6 +1072,7 @@ CA
         <customObject id="206" userLabel="Controller" customClass="Controller">
             <connections>
                 <outlet property="fActionButton" destination="3435" id="3438"/>
+                <outlet property="fListTopConstraint" destination="aoY-8i-ff5" id="lTc-Tr-3oU"/>
                 <outlet property="fClearCompletedButton" destination="3420" id="3425"/>
                 <outlet property="fGroupsSetContextMenu" destination="2850" id="2855"/>
                 <outlet property="fGroupsSetMenu" destination="2840" id="2843"/>

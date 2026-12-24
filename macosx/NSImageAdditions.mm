@@ -11,6 +11,7 @@
 
 static CGFloat const kIconSize = 16.0;
 static CGFloat const kBorderWidth = 1.25;
+static CGFloat const kTileSymbolScale = 0.47;
 
 + (NSImage*)discIconWithColor:(NSColor*)color insetFactor:(CGFloat)insetFactor
 {
@@ -32,6 +33,49 @@ static CGFloat const kBorderWidth = 1.25;
 
         return YES;
     }];
+}
+
++ (NSImage*)tileWithSymbol:(NSString*)symbol
+                        size:(CGFloat)size
+                cornerRadius:(CGFloat)cornerRadius
+                   tintColor:(NSColor*)tintColor
+                        fill:(NSColor*)fill
+    accessibilityDescription:(NSString*)description
+{
+    //rows ask for the same few tiles on every refresh, and drawing one is slow
+    static NSMutableDictionary<NSArray*, NSImage*>* const tiles = [NSMutableDictionary dictionary];
+    NSArray* const key = @[ symbol, @(size), @(cornerRadius), tintColor, fill, description ?: @"" ];
+    if (NSImage* const cached = tiles[key])
+    {
+        return cached;
+    }
+
+    NSImageSymbolConfiguration* config = [[NSImageSymbolConfiguration configurationWithPointSize:size * kTileSymbolScale
+                                                                                          weight:NSFontWeightRegular]
+        configurationByApplyingConfiguration:[NSImageSymbolConfiguration configurationWithPaletteColors:@[ tintColor ]]];
+    NSImage* glyph = [[NSImage imageWithSystemSymbolName:symbol accessibilityDescription:nil] imageWithSymbolConfiguration:config];
+
+    //the handler runs again for each appearance, so the system colors follow dark mode
+    NSImage* tile = [NSImage imageWithSize:NSMakeSize(size, size) flipped:NO drawingHandler:^BOOL(NSRect rect) {
+        NSBezierPath* path = [NSBezierPath bezierPathWithRoundedRect:rect xRadius:cornerRadius yRadius:cornerRadius];
+        //the opaque base keeps the symbol legible on a selected row
+        [NSColor.textBackgroundColor setFill];
+        [path fill];
+        [fill setFill];
+        [path fill];
+
+        NSSize const glyphSize = glyph.size;
+        NSRect const glyphRect = NSMakeRect(
+            NSMidX(rect) - glyphSize.width / 2,
+            NSMidY(rect) - glyphSize.height / 2,
+            glyphSize.width,
+            glyphSize.height);
+        [glyph drawInRect:glyphRect];
+        return YES;
+    }];
+    tile.accessibilityDescription = description;
+    tiles[key] = tile;
+    return tile;
 }
 
 - (NSImage*)imageWithColor:(NSColor*)color

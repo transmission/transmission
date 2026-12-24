@@ -155,7 +155,7 @@ typedef NS_ENUM(NSUInteger, AddType) { //
 - (IBAction)toggleStatusBar:(id)sender;
 - (IBAction)toggleFilterBar:(id)sender;
 - (IBAction)toggleToolbarShown:(id)sender;
-- (void)focusFilterField;
+- (IBAction)focusFilterField:(id)sender;
 
 - (void)allToolbarClicked:(id)sender;
 - (void)selectedToolbarClicked:(id)sender;
