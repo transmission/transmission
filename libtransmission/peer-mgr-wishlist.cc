@@ -153,6 +153,18 @@ void Wishlist::on_got_bad_piece(tr_piece_index_t const piece)
     std::ranges::sort(candidates_);
 }
 
+void Wishlist::on_lost_piece(tr_piece_index_t const piece)
+{
+    on_got_bad_piece(piece);
+
+    // All of this piece was downloaded before, so get it back before starting on new ones.
+    if (auto const iter = find_by_piece(piece); iter != std::end(candidates_))
+    {
+        iter->priority = TR_PRI_HIGH;
+        resort_piece(iter);
+    }
+}
+
 tr_piece_index_t Wishlist::get_salt(tr_piece_index_t const piece)
 {
     auto const is_sequential = mediator_.is_sequential_download();
@@ -292,9 +304,11 @@ void Wishlist::candidate_list_upkeep()
 
 void Wishlist::recalculate_salt()
 {
+    auto const is_sequential = mediator_.is_sequential_download();
     for (auto& candidate : candidates_)
     {
         candidate.salt = get_salt(candidate.piece);
+        candidate.is_sequential = is_sequential;
     }
 
     std::ranges::sort(candidates_);

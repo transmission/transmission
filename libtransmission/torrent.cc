@@ -29,7 +29,7 @@
 #include "libtransmission/error.h"
 #include "libtransmission/file-utils.h"
 #include "libtransmission/file.h"
-#include "libtransmission/inout.h" // tr_ioTestPiece()
+#include "libtransmission/inout.h" // tr_ioRecalculateHash()
 #include "libtransmission/log.h"
 #include "libtransmission/magnet-metainfo.h"
 #include "libtransmission/peer-common.h"
@@ -1853,7 +1853,6 @@ void tr_torrent::recheck_completeness()
 
     if (auto const new_completeness = completion_.status(); completeness_ != new_completeness)
     {
-        bool const recent_change = bytes_downloaded_.during_this_session() != 0U;
         bool const was_running = is_running();
 
         if (new_completeness != TR_LEECH && was_running && session->shouldFullyVerifyCompleteTorrents())
@@ -1871,6 +1870,9 @@ void tr_torrent::recheck_completeness()
 
         completeness_ = new_completeness;
 
+        bool const is_repaired = is_done() && std::exchange(is_repairing_, false);
+        bool const recent_change = bytes_downloaded_.during_this_session() != 0U && !is_repaired;
+
         if (is_done())
         {
             session->close_torrent_files(id());
@@ -1882,7 +1884,11 @@ void tr_torrent::recheck_completeness()
                 // No completed is sent if the file was complete when started.
                 tr_announcerTorrentCompleted(this);
             }
-            date_done_ = tr_time();
+
+            if (!is_repaired)
+            {
+                date_done_ = tr_time();
+            }
 
             if (current_dir() == incomplete_dir())
             {
@@ -1892,7 +1898,7 @@ void tr_torrent::recheck_completeness()
             done_(this, recent_change);
         }
 
-        session->onTorrentCompletenessChanged(id(), completeness_, was_running);
+        session->onTorrentCompletenessChanged(id(), completeness_, was_running && !is_repaired);
 
         set_dirty();
         mark_changed();
@@ -1900,7 +1906,11 @@ void tr_torrent::recheck_completeness()
         if (is_done())
         {
             save_resume_file();
-            callScriptIfEnabled(this, TR_SCRIPT_ON_TORRENT_DONE);
+
+            if (!is_repaired)
+            {
+                callScriptIfEnabled(this, TR_SCRIPT_ON_TORRENT_DONE);
+            }
         }
     }
 }
@@ -2029,10 +2039,17 @@ void tr_torrent::set_file_priorities(tr_file_index_t const* files, tr_file_index
 
 // ---
 
-bool tr_torrent::check_piece(tr_piece_index_t const piece) const
+std::optional<bool> tr_torrent::check_piece(tr_piece_index_t const piece) const
 {
-    auto const pass = tr_ioTestPiece(*this, piece);
-    tr_logAddTraceTor(this, fmt::format("[LAZY] tr_torrent.checkPiece tested piece {}, pass=={}", piece, pass));
+    auto const hash = tr_ioRecalculateHash(*this, piece);
+    auto const pass = hash ? std::optional<bool>{ *hash == piece_hash(piece) } : std::nullopt;
+    tr_logAddTraceTor(
+        this,
+        fmt::format(
+            "[LAZY] tr_torrent.checkPiece tested piece {}, readable=={}, pass=={}",
+            piece,
+            pass.has_value(),
+            pass.value_or(false)));
     return pass;
 }
 
@@ -2232,6 +2249,16 @@ void tr_torrent::on_piece_failed(tr_piece_index_t const piece)
     got_bad_piece_(this, piece);
 }
 
+void tr_torrent::on_piece_unreadable(tr_piece_index_t const piece)
+{
+    // Not counted as corrupt and no peer is blamed: nothing shows its data is wrong.
+    // Stop, as a failed write does: downloading it again could loop forever.
+    error().set_local_error(
+        fmt::format(fmt::runtime(_("Couldn't read piece #{piece} after downloading it")), fmt::arg("piece", piece)));
+    set_has_piece(piece, false);
+    stop_soon();
+}
+
 void tr_torrent::on_block_received(tr_block_index_t const block)
 {
     TR_ASSERT(session->am_in_session_thread());
@@ -2263,7 +2290,11 @@ void tr_torrent::on_block_received(tr_block_index_t const block)
             continue;
         }
 
-        if (check_piece(piece))
+        if (auto const pass = check_piece(piece); !pass)
+        {
+            on_piece_unreadable(piece);
+        }
+        else if (*pass)
         {
             on_piece_completed(piece);
         }
@@ -2587,11 +2618,27 @@ void tr_torrent::mark_changed()
         return true;
     }
 
-    bool const checked = check_piece(piece);
+    auto const pass = check_piece(piece);
+    bool const checked = pass.value_or(false);
     mark_changed();
     set_dirty();
 
     checked_pieces_.set(piece, checked);
+
+    // Read but corrupt: stop claiming it, so it gets downloaded again.
+    // Unreadable: keep it. Its file may come back, e.g. when a drive is reconnected.
+    // Unwanted: keep it. Nothing would download it again.
+    if (pass && !checked && has_piece(piece) && piece_is_wanted(piece))
+    {
+        tr_logAddWarnTor(
+            this,
+            fmt::format(fmt::runtime(_("Piece #{piece} is corrupt, downloading it again")), fmt::arg("piece", piece)));
+        set_has_piece(piece, false);
+        is_repairing_ = is_repairing_ || is_done();
+        set_needs_completeness_check();
+        lost_piece_(this, piece);
+    }
+
     return checked;
 }
 
