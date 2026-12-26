@@ -4,10 +4,15 @@
 // License text can be found in the licenses/ folder.
 
 #include <algorithm>
+#include <array>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
+
+#ifdef __APPLE__
+#include <sys/xattr.h>
+#endif
 
 #include <gtest/gtest.h>
 
@@ -195,5 +200,74 @@ TEST_F(MoveTest, setLocation)
     // cleanup
     tr_torrentRemove(tor, true);
 }
+
+#ifdef __APPLE__
+
+// macOS Finder keeps a folder's tags in its extended attributes.
+class MoveXattrTest : public SessionTest
+{
+protected:
+    static auto constexpr XattrName = "org.transmissionbt.test";
+
+    static void setXattr(tr_pathbuf const& path, std::string_view const value)
+    {
+        EXPECT_EQ(0, setxattr(path.c_str(), XattrName, std::data(value), std::size(value), 0, 0)) << path;
+    }
+
+    [[nodiscard]] static std::string getXattr(tr_pathbuf const& path)
+    {
+        auto buf = std::array<char, 64>{};
+        auto const len = getxattr(path.c_str(), XattrName, std::data(buf), std::size(buf), 0, 0);
+        return len < 0 ? std::string{} : std::string{ std::data(buf), static_cast<size_t>(len) };
+    }
+
+    static void setLocationAndWait(tr_torrent* const tor, char const* const location)
+    {
+        auto state = -1;
+        tr_torrentSetLocation(tor, location, true, &state);
+        auto test = [&state]()
+        {
+            return state == TR_LOC_DONE;
+        };
+        EXPECT_TRUE(waitFor(test, MaxWaitMsec));
+    }
+};
+
+TEST_F(MoveXattrTest, setLocationKeepsFolderXattrs)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    blockingTorrentVerify(tor);
+    setXattr(tr_pathbuf{ tor->current_dir(), '/', tr_torrentName(tor) }, "red"sv);
+
+    auto const target_dir = tr_pathbuf{ session_->configDir(), "/target"sv };
+    setLocationAndWait(tor, target_dir);
+
+    EXPECT_EQ("red"sv, getXattr(tr_pathbuf{ target_dir, '/', tr_torrentName(tor) }));
+
+    // cleanup
+    tr_torrentRemove(tor, true);
+}
+
+TEST_F(MoveXattrTest, setLocationKeepsXattrsOfExistingFolder)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    blockingTorrentVerify(tor);
+    setXattr(tr_pathbuf{ tor->current_dir(), '/', tr_torrentName(tor) }, "red"sv);
+
+    // the target already has a folder with the torrent's name
+    auto const target_dir = tr_pathbuf{ session_->configDir(), "/target"sv };
+    auto const target_folder = tr_pathbuf{ target_dir, '/', tr_torrentName(tor) };
+    tr_sys_dir_create(target_folder, TR_SYS_DIR_CREATE_PARENTS, 0777, nullptr);
+    setXattr(target_folder, "blue"sv);
+
+    setLocationAndWait(tor, target_dir);
+
+    EXPECT_EQ("blue"sv, getXattr(target_folder));
+
+    // cleanup
+    tr_torrentRemove(tor, true);
+}
+
+#endif
 
 } // namespace tr::test

@@ -16,6 +16,12 @@
 #include <string_view>
 #include <utility>
 
+#if defined(__APPLE__) && defined(HAVE_COPYFILE)
+#include <cerrno>
+
+#include <copyfile.h>
+#endif
+
 #include <fmt/format.h>
 
 #include <small/map.hpp>
@@ -114,6 +120,26 @@ bool is_junk_file(std::string_view filename)
     return std::ranges::find(Files, base) != std::ranges::end(Files);
 }
 
+// Extended attributes hold folder metadata such as macOS Finder tags.
+// This replaces any extended attributes that `dst` already has.
+void copy_folder_xattrs([[maybe_unused]] std::string_view const src, [[maybe_unused]] std::string_view const dst)
+{
+#if defined(__APPLE__) && defined(HAVE_COPYFILE)
+    if (copyfile(tr_pathbuf{ src }.c_str(), tr_pathbuf{ dst }.c_str(), nullptr, COPYFILE_XATTR) < 0)
+    {
+        auto error = tr_error{};
+        error.set_from_errno(errno);
+        tr_logAddWarn(
+            fmt::format(
+                fmt::runtime(_("Couldn't copy extended attributes from '{old_path}' to '{path}': {error} ({error_code})")),
+                fmt::arg("old_path", src),
+                fmt::arg("path", dst),
+                fmt::arg("error", error.message()),
+                fmt::arg("error_code", error.code())));
+    }
+#endif
+}
+
 } // unnamed namespace
 
 // ---
@@ -208,6 +234,9 @@ bool tr_torrent_files::move(
 
     auto const paths = std::array<std::string_view, 1>{ old_parent.sv() };
 
+    // subpaths of the folders that this move creates in `parent`
+    auto new_folders = std::set<std::string, std::less<>>{};
+
     auto err = bool{};
 
     for (tr_file_index_t i = 0, n = file_count(); i < n; ++i)
@@ -227,6 +256,14 @@ bool tr_torrent_files::move(
             continue;
         }
 
+        // tr_file_move() creates any missing folders, so note them before it runs
+        for (auto folder = tr_sys_path_dirname(found->subpath());
+             folder != "."sv && !new_folders.contains(folder) && !tr_sys_path_exists(tr_pathbuf{ parent, '/', folder });
+             folder = tr_sys_path_dirname(folder))
+        {
+            new_folders.emplace(folder);
+        }
+
         tr_logAddTrace(fmt::format("Moving file #{:d} to '{:s}'", i, old_path, path), parent_name);
         if (!tr_file_move(old_path, path, true, error))
         {
@@ -235,9 +272,15 @@ bool tr_torrent_files::move(
         }
     }
 
-    // after moving the files, remove any leftover empty directories
     if (!err)
     {
+        // each new folder replaces an old one, so it gets the old folder's extended attributes
+        for (auto const& folder : new_folders)
+        {
+            copy_folder_xattrs(tr_pathbuf{ old_parent, '/', folder }, tr_pathbuf{ parent, '/', folder });
+        }
+
+        // after moving the files, remove any leftover empty directories
         auto const remove_empty_directories = [](std::string_view const path, tr_error* /*err*/)
         {
             if (is_empty_folder(path))
