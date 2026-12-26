@@ -20,19 +20,17 @@ extern FilterSearchType const FilterSearchTypeTracker;
 
 extern NSInteger const kGroupFilterAllTag;
 
-@interface FilterBarController : NSTitlebarAccessoryViewController<NSMenuItemValidation>
+/// The main window's sidebar: filters transfers by status and by group. Also owns the toolbar's search field.
+@interface FilterBarController : NSViewController<NSMenuItemValidation>
 
 @property(nonatomic, readonly) NSArray<NSString*>* searchStrings;
+@property(nonatomic, readonly) NSSearchField* searchField;
 
-- (instancetype)init;
-
-- (IBAction)setFilter:(id)sender;
 - (void)switchFilter:(BOOL)right;
-- (IBAction)setSearchText:(id)sender;
-- (IBAction)setSearchType:(id)sender;
-- (IBAction)setGroupFilter:(id)sender;
+/// Shows every status and group, leaving the search as it is.
+- (void)resetFilters;
+/// Also clears the search.
 - (void)reset;
-- (void)focusSearchField;
 - (BOOL)isFocused;
 
 - (void)setCountAll:(NSUInteger)all
@@ -40,6 +38,7 @@ extern NSInteger const kGroupFilterAllTag;
         downloading:(NSUInteger)downloading
             seeding:(NSUInteger)seeding
              paused:(NSUInteger)paused
-              error:(NSUInteger)error;
+              error:(NSUInteger)error
+             groups:(NSCountedSet<NSNumber*>*)groups;
 
 @end

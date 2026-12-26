@@ -90,8 +90,6 @@ target_sources(${TR_NAME}-mac
         FileRenameSheetController.mm
         FilterBarController.h
         FilterBarController.mm
-        FilterButton.h
-        FilterButton.mm
         GlobalOptionsPopoverViewController.h
         GlobalOptionsPopoverViewController.mm
         GroupCell.h
@@ -154,8 +152,6 @@ target_sources(${TR_NAME}-mac
         PriorityPopUpButtonCell.mm
         ProgressBarView.h
         ProgressBarView.mm
-        ProgressGradients.h
-        ProgressGradients.mm
         ShareToolbarItem.h
         ShareToolbarItem.mm
         ShareTorrentFileHelper.h
@@ -200,7 +196,6 @@ set(XIB_FILES
     AboutWindow.xib
     BlocklistStatusWindow.xib
     FileRenameSheetController.xib
-    FilterBar.xib
     InfoFileView.xib
     InfoPeersView.xib
     InfoTrackersView.xib
@@ -234,23 +229,13 @@ set(IMAGESETS
     EllipsisTemplate
     Globe
     Magnet
-    PauseHover
-    PauseOff
-    PauseOn
-    PinTemplate
     PriorityControlHigh
     PriorityControlLow
     PriorityControlNormal
     PriorityHighTemplate
     PriorityLowTemplate
     PriorityNormalTemplate
-    ResumeHover
-    ResumeNoWaitHover
-    ResumeNoWaitOff
-    ResumeNoWaitOn
     ResumeOff
-    ResumeOn
-    RevealHover
     RevealOff
     RevealOn
     TortoiseTemplate

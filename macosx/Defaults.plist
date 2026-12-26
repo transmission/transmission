@@ -72,8 +72,6 @@
 	<false/>
 	<key>Filter</key>
 	<string>None</string>
-	<key>FilterBar</key>
-	<false/>
 	<key>FilterGroup</key>
 	<integer>-2</integer>
 	<key>FilterSearchType</key>

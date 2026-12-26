@@ -5,6 +5,10 @@
 #import <AppKit/AppKit.h>
 #import "TorrentTableView.h"
 
+static CGFloat const kFileTileSize = 38.0;
+static CGFloat const kFileTileCornerRadius = 9.0;
+static CGFloat const kRowButtonSize = 30.0;
+
 @interface TorrentCell : NSTableCellView
 
 @property(nonatomic) IBOutlet NSButton* fActionButton;
@@ -21,6 +25,7 @@
 
 @property(nonatomic) IBOutlet NSTextField* fTorrentProgressField;
 @property(nonatomic) IBOutlet NSTextField* fTorrentStatusField;
+@property(nonatomic) IBOutlet NSTextField* fTorrentRateField; // nil in the compact cell
 
 @property(nonatomic) IBOutlet NSView* fTorrentProgressBarView;
 

@@ -38,7 +38,7 @@ extern NSString* const kTorrentDidChangeGroupNotification;
 @property(nonatomic) NSIndexSet* previousFinishedPieces;
 
 // Gives each torrent the stat with its id; stats for other torrents are ignored.
-// Returns whether any torrent's `transmitting` changed.
+// Returns whether any change could move a torrent between the status filters.
 + (BOOL)updateTorrents:(NSArray<Torrent*>*)torrents fromStats:(std::vector<tr_stat>)stats;
 
 - (void)startTransferIgnoringQueue:(BOOL)ignoreQueue;
@@ -152,6 +152,7 @@ extern NSString* const kTorrentDidChangeGroupNotification;
 
 @property(nonatomic, readonly) NSString* progressString;
 @property(nonatomic, readonly) NSString* statusString;
+@property(nonatomic, readonly) NSString* rateString;
 @property(nonatomic, readonly) NSString* shortStatusString;
 @property(nonatomic, readonly) NSString* remainingTimeString;
 

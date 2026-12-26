@@ -5,13 +5,16 @@
 #include <array>
 
 #import "ProgressBarView.h"
-#import "ProgressGradients.h"
 #import "TorrentTableView.h"
 #import "Torrent.h"
 #import "NSApplicationAdditions.h"
 
 static CGFloat const kPiecesTotalPercent = 0.6;
 static NSInteger const kMaxPieces = 18 * 18;
+static CGFloat const kBarHeight = 6.0;
+static CGFloat const kMinimalCornerRadius = 5.0;
+static CGFloat const kMinimalAlpha = 0.27;
+static CGFloat const kMutedAlpha = 0.4;
 
 @interface ProgressBarView ()
 
@@ -19,9 +22,7 @@ static NSInteger const kMaxPieces = 18 * 18;
 
 @property(nonatomic, strong) NSBitmapImageRep* fPiecesBitmap;
 
-@property(nonatomic, readonly) NSColor* fBarBorderColor;
 @property(nonatomic, readonly) NSColor* fBluePieceColor;
-@property(nonatomic, readonly) NSColor* fBarMinimalBorderColor;
 
 @end
 
@@ -49,8 +50,6 @@ static NSInteger const kMaxPieces = 18 * 18;
                                                                bitsPerPixel:0];
 
         _fBluePieceColor = [NSColor colorWithCalibratedRed:0.0 green:0.4 blue:0.8 alpha:1.0];
-        _fBarBorderColor = [NSColor colorWithCalibratedWhite:0.0 alpha:0.2];
-        _fBarMinimalBorderColor = [NSColor colorWithCalibratedWhite:0.0 alpha:0.015];
     }
     return self;
 }
@@ -58,71 +57,86 @@ static NSInteger const kMaxPieces = 18 * 18;
 - (void)drawBarInRect:(NSRect)barRect forTableView:(TorrentTableView*)tableView withTorrent:(Torrent*)torrent
 {
     BOOL const minimal = [self.fDefaults boolForKey:@"SmallView"];
-
     CGFloat const piecesBarPercent = tableView.piecesBarPercent;
+
+    //the bar is slim, and grows to the full height as the pieces bar appears
+    if (!minimal)
+    {
+        CGFloat const height = kBarHeight + (NSHeight(barRect) - kBarHeight) * piecesBarPercent;
+        barRect = NSInsetRect(barRect, 0.0, (NSHeight(barRect) - height) / 2.0);
+    }
+    else
+    {
+        //the compact bar sits behind the title, so it starts slightly before it
+        barRect.origin.x -= kMinimalCornerRadius;
+        barRect.size.width += kMinimalCornerRadius;
+    }
+    CGFloat const radius = minimal ? kMinimalCornerRadius : kBarHeight / 2.0;
+
+    [NSGraphicsContext saveGraphicsState];
+
+    //an opaque backing with a thin rim keeps the bar legible on a selected row
+    if (!minimal)
+    {
+        [NSColor.textBackgroundColor setFill];
+        [[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(barRect, -1.0, -1.0) xRadius:radius + 1.0 yRadius:radius + 1.0] fill];
+    }
+
+    [[NSBezierPath bezierPathWithRoundedRect:barRect xRadius:radius yRadius:radius] addClip];
+
     if (piecesBarPercent > 0.0)
     {
         NSRect piecesBarRect, regularBarRect;
         NSDivideRect(barRect, &piecesBarRect, &regularBarRect, floor(NSHeight(barRect) * kPiecesTotalPercent * piecesBarPercent), NSMaxYEdge);
 
-        [self drawRegularBar:regularBarRect forTorrent:torrent];
+        [self drawRegularBar:regularBarRect forTorrent:torrent minimal:minimal];
         [self drawPiecesBar:piecesBarRect forTorrent:torrent minimal:minimal];
     }
     else
     {
         torrent.previousFinishedPieces = nil;
 
-        [self drawRegularBar:barRect forTorrent:torrent];
+        [self drawRegularBar:barRect forTorrent:torrent minimal:minimal];
     }
 
-    NSColor* borderColor = minimal ? self.fBarMinimalBorderColor : self.fBarBorderColor;
-    [borderColor set];
-    [NSBezierPath strokeRect:NSInsetRect(barRect, 0.5, 0.5)];
+    [NSGraphicsContext restoreGraphicsState];
 }
 
-- (void)drawRegularBar:(NSRect)barRect forTorrent:(Torrent*)torrent
+- (void)drawRegularBar:(NSRect)barRect forTorrent:(Torrent*)torrent minimal:(BOOL)minimal
 {
+    void (^fill)(NSRect, NSColor*, CGFloat) = ^(NSRect rect, NSColor* color, CGFloat alpha) {
+        [[color colorWithAlphaComponent:minimal ? alpha * kMinimalAlpha : alpha] setFill];
+        NSRectFillUsingOperation(rect, NSCompositingOperationSourceOver);
+    };
+
     NSRect haveRect, missingRect;
     NSDivideRect(barRect, &haveRect, &missingRect, round(torrent.progress * NSWidth(barRect)), NSMinXEdge);
 
     if (!NSIsEmptyRect(haveRect))
     {
-        if (torrent.active)
+        if (torrent.active && torrent.checking)
         {
-            if (torrent.checking)
-            {
-                [ProgressGradients.progressYellowGradient drawInRect:haveRect angle:90];
-            }
-            else if (torrent.seeding)
-            {
-                NSRect ratioHaveRect, ratioRemainingRect;
-                NSDivideRect(haveRect, &ratioHaveRect, &ratioRemainingRect, round(torrent.progressStopRatio * NSWidth(haveRect)), NSMinXEdge);
+            fill(haveRect, NSColor.systemYellowColor, 1.0);
+        }
+        else if (torrent.active && torrent.seeding)
+        {
+            NSRect ratioHaveRect, ratioRemainingRect;
+            NSDivideRect(haveRect, &ratioHaveRect, &ratioRemainingRect, round(torrent.progressStopRatio * NSWidth(haveRect)), NSMinXEdge);
 
-                [ProgressGradients.progressGreenGradient drawInRect:ratioHaveRect angle:90];
-                [ProgressGradients.progressLightGreenGradient drawInRect:ratioRemainingRect angle:90];
-            }
-            else
-            {
-                [ProgressGradients.progressBlueGradient drawInRect:haveRect angle:90];
-            }
+            fill(ratioHaveRect, NSColor.systemGreenColor, 1.0);
+            fill(ratioRemainingRect, NSColor.systemGreenColor, kMutedAlpha);
+        }
+        else if (torrent.active)
+        {
+            fill(haveRect, NSColor.systemBlueColor, 1.0);
+        }
+        else if (torrent.waitingToStart)
+        {
+            fill(haveRect, torrent.allDownloaded ? NSColor.systemGreenColor : NSColor.systemBlueColor, kMutedAlpha);
         }
         else
         {
-            if (torrent.waitingToStart)
-            {
-                if (torrent.allDownloaded)
-                {
-                    [ProgressGradients.progressDarkGreenGradient drawInRect:haveRect angle:90];
-                }
-                else
-                {
-                    [ProgressGradients.progressDarkBlueGradient drawInRect:haveRect angle:90];
-                }
-            }
-            else
-            {
-                [ProgressGradients.progressGrayGradient drawInRect:haveRect angle:90];
-            }
+            fill(haveRect, torrent.error ? NSColor.systemRedColor : NSColor.systemGrayColor, 1.0);
         }
     }
 
@@ -139,11 +153,11 @@ static NSInteger const kMaxPieces = 18 * 18;
             NSRect unavailableRect;
             NSDivideRect(wantedRect, &wantedRect, &unavailableRect, round(NSWidth(wantedRect) * torrent.availableDesired), NSMinXEdge);
 
-            [ProgressGradients.progressRedGradient drawInRect:unavailableRect angle:90];
+            fill(unavailableRect, NSColor.systemRedColor, kMutedAlpha);
         }
 
         //remaining section
-        [ProgressGradients.progressWhiteGradient drawInRect:wantedRect angle:90];
+        fill(wantedRect, NSColor.systemGrayColor, 0.22);
     }
 
     //unwanted section
@@ -151,11 +165,11 @@ static NSInteger const kMaxPieces = 18 * 18;
     {
         if (!torrent.magnet)
         {
-            [ProgressGradients.progressLightGrayGradient drawInRect:missingRect angle:90];
+            fill(missingRect, NSColor.systemGrayColor, 0.4);
         }
         else
         {
-            [ProgressGradients.progressRedGradient drawInRect:missingRect angle:90];
+            fill(missingRect, NSColor.systemRedColor, kMutedAlpha);
         }
     }
 }

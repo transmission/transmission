@@ -5,10 +5,11 @@
 #import "TorrentCellRevealButton.h"
 #import "TorrentTableView.h"
 #import "TorrentCell.h"
+#import "NSImageAdditions.h"
 
 @interface TorrentCellRevealButton ()
 @property(nonatomic) NSTrackingArea* fTrackingArea;
-@property(nonatomic, copy) NSString* revealImageString;
+@property(nonatomic) NSColor* fFillColor;
 @property(nonatomic, weak) IBOutlet TorrentCell* torrentCell;
 @property(nonatomic, readonly) TorrentTableView* torrentTableView;
 @end
@@ -24,14 +25,14 @@
 {
     [super awakeFromNib];
 
-    self.revealImageString = @"RevealOff";
+    self.fFillColor = NSColor.quaternaryLabelColor;
     [self updateImage];
 }
 
 - (void)mouseEntered:(NSEvent*)event
 {
     [super mouseEntered:event];
-    self.revealImageString = @"RevealHover";
+    self.fFillColor = NSColor.tertiaryLabelColor;
     [self updateImage];
 
     [self.torrentTableView hoverEventBeganForView:self];
@@ -40,7 +41,7 @@
 - (void)mouseExited:(NSEvent*)event
 {
     [super mouseExited:event];
-    self.revealImageString = @"RevealOff";
+    self.fFillColor = NSColor.quaternaryLabelColor;
     [self updateImage];
 
     [self.torrentTableView hoverEventEndedForView:self];
@@ -52,14 +53,16 @@
     [self.window makeFirstResponder:self.torrentTableView];
 
     [super mouseDown:event];
-    self.revealImageString = @"RevealOn";
+    self.fFillColor = NSColor.tertiaryLabelColor;
     [self updateImage];
 }
 
 - (void)updateImage
 {
-    NSImage* revealImage = [NSImage imageNamed:self.revealImageString];
-    self.image = revealImage;
+    self.image = [NSImage tileWithSymbol:@"magnifyingglass" size:kRowButtonSize cornerRadius:kRowButtonSize / 2
+                               tintColor:NSColor.labelColor
+                                    fill:self.fFillColor
+                accessibilityDescription:NSLocalizedString(@"Show the data file in Finder", "Torrent cell -> button info")];
     self.needsDisplay = YES;
 }
 

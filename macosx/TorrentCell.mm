@@ -4,7 +4,6 @@
 
 #import "TorrentCell.h"
 #import "ProgressBarView.h"
-#import "ProgressGradients.h"
 #import "Torrent.h"
 #import "NSImageAdditions.h"
 
