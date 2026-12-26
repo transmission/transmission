@@ -437,7 +437,13 @@ export class Transmission extends EventTarget {
       return;
     }
 
+    const previousLimit = this.seedRatioLimit();
     this._session_properties = Object.seal(o);
+    // Seeding rows can use the global limit even when no torrent changed.
+    if (previousLimit !== this.seedRatioLimit()) {
+      this.refilterAllSoon();
+    }
+
     const event = new Event('session-change');
     event.session_properties = o;
     this.dispatchEvent(event);
@@ -951,6 +957,7 @@ export class Transmission extends EventTarget {
 
   updateTorrents(ids, fields) {
     this.remote.updateTorrents(ids, fields, (table, removed_ids) => {
+      let listChanged = !ids;
       if (!ids) {
         this._torrents = {};
       }
@@ -972,6 +979,7 @@ export class Transmission extends EventTarget {
             needinfo.push(id);
           }
         } else {
+          listChanged = true;
           t = this._torrents[id] = new Torrent(o);
           t.addEventListener('dataChanged', this._onTorrentChanged.bind(this));
           // do we need more info for this torrent?
@@ -989,11 +997,17 @@ export class Transmission extends EventTarget {
           ...Torrent.Fields.Stats,
         ];
         this.updateTorrents(needinfo, more_fields);
-        this.refilterAllSoon();
       }
 
-      if (removed_ids) {
-        this._deleteTorrents(removed_ids);
+      // Existing torrents signal field changes through dataChanged. Recent
+      // polls can repeat the same removed IDs for a minute.
+      for (const id of removed_ids ?? []) {
+        if (Object.hasOwn(this._torrents, id)) {
+          delete this._torrents[id];
+          listChanged = true;
+        }
+      }
+      if (listChanged) {
         this.refilterAllSoon();
       }
     });
@@ -1079,15 +1093,6 @@ TODO: fix this when notifications get fixed
     }
 
     this._last_torrent_clicked = torrentId;
-  }
-
-  _deleteTorrents(ids) {
-    if (ids && ids.length > 0) {
-      for (const id of ids) {
-        delete this._torrents[id];
-      }
-      this.refilterAllSoon();
-    }
   }
 
   _removeSelectedTorrents(trash) {
