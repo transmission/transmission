@@ -2069,11 +2069,11 @@ void tr_session::verify_remove(tr_torrent const* const tor)
     }
 }
 
-void tr_session::verify_add(tr_torrent* const tor)
+void tr_session::verify_add(tr_torrent* const tor, bool const verify_on_completion)
 {
     if (verifier_)
     {
-        verifier_->add(std::make_unique<tr_torrent::VerifyMediator>(tor), tor->get_priority());
+        verifier_->add(std::make_unique<tr_torrent::VerifyMediator>(tor, verify_on_completion), tor->get_priority());
     }
 }
 

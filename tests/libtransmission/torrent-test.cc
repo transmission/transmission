@@ -15,6 +15,7 @@
 
 #include <libtransmission/transmission.h>
 
+#include <libtransmission/inout.h>
 #include <libtransmission/log.h>
 #include <libtransmission/torrent.h>
 
@@ -40,6 +41,41 @@ auto constexpr TorFilenames = std::array{
     return future;
 }
 } // namespace
+
+TEST_F(TorrentTest, verifyOnCompletionPreservesRunningState)
+{
+    tr_sessionSetCompleteVerifyEnabled(session_, true);
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
+    ASSERT_NE(nullptr, tor);
+
+    auto const was_running = std::make_shared<std::promise<bool>>();
+    auto result = was_running->get_future();
+    tr_sessionSetCompletenessCallback(
+        session_,
+        [was_running](tr_torrent_id_t, tr_completeness status, bool running)
+        {
+            EXPECT_EQ(TR_SEED, status);
+            was_running->set_value(running);
+        });
+
+    tr_torrentStartNow(tor);
+    session_->run_in_session_thread(
+        [tor]()
+        {
+            // Supply the missing first piece as if it came from a peer.
+            auto const data = std::vector<uint8_t>(tr_block_info::BlockSize);
+            auto const [begin, end] = tor->block_span_for_piece(0);
+            for (auto block = begin; block < end; ++block)
+            {
+                ASSERT_EQ(0, tr_ioWrite(*tor, tor->session->openFiles(), tor->block_loc(block), data));
+                tor->on_block_received(block);
+            }
+        });
+
+    ASSERT_EQ(std::future_status::ready, result.wait_for(5s));
+    EXPECT_TRUE(result.get());
+    tr_torrentRemove(tor, true);
+}
 
 TEST_F(TorrentTest, queueMoveUp)
 {

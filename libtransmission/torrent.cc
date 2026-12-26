@@ -1594,8 +1594,13 @@ void tr_torrentVerify(tr_torrent* tor)
 {
     tr_return_if_fail(tr_isTorrent(tor));
 
-    tor->session->run_in_session_thread(
-        [tor, session = tor->session, tor_id = tor->id()]()
+    tor->verify(false);
+}
+
+void tr_torrent::verify(bool const verify_on_completion)
+{
+    session->run_in_session_thread(
+        [tor = this, session = session, tor_id = id(), verify_on_completion]()
         {
             TR_ASSERT(session->am_in_session_thread());
             auto const lock = session->unique_lock();
@@ -1625,7 +1630,7 @@ void tr_torrentVerify(tr_torrent* tor)
                 tor->start_when_stable_ = false;
             }
 
-            session->verify_add(tor);
+            session->verify_add(tor, verify_on_completion);
         });
 }
 
@@ -1738,7 +1743,7 @@ void tr_torrent::VerifyMediator::on_verify_done(bool const aborted)
         tor_->session->run_in_session_thread(
             // Do not capture the torrent pointer directly, or else we will crash if program
             // execution reaches this point while the session thread is about to free this torrent.
-            [tor_id = tor_->id(), session = tor_->session]()
+            [tor_id = tor_->id(), session = tor_->session, verify_on_completion = verify_on_completion_]()
             {
                 auto* const tor = session->torrents().get(tor_id);
                 if (tor == nullptr || tor->is_deleting_)
@@ -1751,7 +1756,7 @@ void tr_torrent::VerifyMediator::on_verify_done(bool const aborted)
                     tor->update_file_path(file, {});
                 }
 
-                tor->recheck_completeness();
+                tor->recheck_completeness(verify_on_completion);
 
                 if (tor->verify_done_callback_)
                 {
@@ -1843,7 +1848,7 @@ void tr_torrent::create_empty_files() const
     }
 }
 
-void tr_torrent::recheck_completeness()
+void tr_torrent::recheck_completeness(bool const verified_on_completion)
 {
     using namespace completeness_helpers;
 
@@ -1856,9 +1861,10 @@ void tr_torrent::recheck_completeness()
         bool const recent_change = bytes_downloaded_.during_this_session() != 0U;
         bool const was_running = is_running();
 
-        if (new_completeness != TR_LEECH && was_running && session->shouldFullyVerifyCompleteTorrents())
+        if (new_completeness != TR_LEECH && was_running && !verified_on_completion &&
+            session->shouldFullyVerifyCompleteTorrents())
         {
-            tr_torrentVerify(this);
+            verify(true);
             return;
         }
 
@@ -1892,7 +1898,8 @@ void tr_torrent::recheck_completeness()
             done_(this, recent_change);
         }
 
-        session->onTorrentCompletenessChanged(id(), completeness_, was_running);
+        // Automatic verification pauses a running download until its data has been checked.
+        session->onTorrentCompletenessChanged(id(), completeness_, was_running || verified_on_completion);
 
         set_dirty();
         mark_changed();

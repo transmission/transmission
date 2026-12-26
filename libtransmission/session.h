@@ -1016,7 +1016,7 @@ public:
         return settings().ratio_limit;
     }
 
-    void verify_add(tr_torrent* tor);
+    void verify_add(tr_torrent* tor, bool verify_on_completion);
     void verify_remove(tr_torrent const* tor);
 
     void fetch(tr_web::FetchOptions&& options) const
