@@ -217,6 +217,26 @@ TEST_F(RenameTest, singleFilenameTorrent)
     EXPECT_STREQ("hello-world.txt", tr_torrentFile(tor, 0).name);
     EXPECT_TRUE(testFileExistsAndConsistsOfThisString(tor, 0, "hello, world!\n"));
 
+    /***
+    ****  A name that another file has is refused, and both files stay as they were
+    ***/
+
+    auto const taken = tr_pathbuf{ tor->current_dir(), "/taken" };
+    createFileWithContents(taken, "not ours");
+    EXPECT_EQ(EEXIST, torrentRenameAndWait(tor, "hello-world.txt", "taken"));
+    EXPECT_EQ("hello-world.txt", tr_torrentName(tor));
+    EXPECT_STREQ("hello-world.txt", tr_torrentFile(tor, 0).name);
+    EXPECT_TRUE(testFileExistsAndConsistsOfThisString(tor, 0, "hello, world!\n"));
+    auto contents = std::vector<char>{};
+    EXPECT_TRUE(tr_file_read(taken, contents));
+    EXPECT_EQ("not ours"sv, std::string_view(std::data(contents), std::size(contents)));
+    EXPECT_TRUE(tr_sys_path_remove(taken));
+
+    // only the capitals change
+    EXPECT_EQ(0, torrentRenameAndWait(tor, "hello-world.txt", "Hello-World.txt"));
+    EXPECT_STREQ("Hello-World.txt", tr_torrentFile(tor, 0).name);
+    EXPECT_TRUE(testFileExistsAndConsistsOfThisString(tor, 0, "hello, world!\n"));
+
     // cleanup
     tr_ctorFree(ctor);
     torrentRemoveAndWait(tor, 0);
