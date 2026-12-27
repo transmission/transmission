@@ -5,18 +5,38 @@
 
 #include <algorithm>
 #include <array>
+#include <cerrno>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
+#include <ctime>
 #include <future>
 #include <memory>
 #include <ranges>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
+#ifndef _WIN32
+#include <sys/resource.h>
+#endif
+
 #include <libtransmission/transmission.h>
 
+#include <libtransmission/bitfield.h>
+#include <libtransmission/block-info.h>
+#include <libtransmission/error.h>
+#include <libtransmission/file.h>
+#include <libtransmission/inout.h>
 #include <libtransmission/log.h>
+#include <libtransmission/makemeta.h>
+#include <libtransmission/peer-common.h>
+#include <libtransmission/peer-mgr.h>
+#include <libtransmission/session.h>
+#include <libtransmission/torrent-ctor.h>
 #include <libtransmission/torrent.h>
+#include <libtransmission/tr-strbuf.h>
 
 #include "test-fixtures.h"
 
@@ -229,3 +249,505 @@ TEST_F(TorrentTest, statAsyncIgnoresAnEmptyCallback)
     tr_logSetQueueEnabled(false);
     tr_logSetLevel(old_level);
 }
+
+namespace tr::test
+{
+
+// Tests that need local data which is not all zeros, so that
+// a buffer that was never read into does not look like good data.
+class TorrentDataTest : public SessionTest
+{
+protected:
+    static auto constexpr PieceSize = uint32_t{ 2U * tr_block_info::BlockSize };
+    static auto constexpr PiecesPerFile = tr_piece_index_t{ 4U };
+    static auto constexpr FileSize = uint64_t{ PieceSize } * PiecesPerFile;
+
+    // Returns a paused torrent of two files, with all of its local data.
+    // Files do not share pieces.
+    [[nodiscard]] tr_torrent* createSeed()
+    {
+        auto const top = tr_pathbuf{ tr_sessionGetDownloadDir(session_), "/test-data"sv };
+        createFileWithContents(tr_pathbuf{ top, "/a"sv }, contents(0U, FileSize));
+        createFileWithContents(tr_pathbuf{ top, "/b"sv }, contents(FileSize, FileSize));
+
+        auto builder = tr_metainfo_builder{ top };
+        EXPECT_TRUE(builder.set_piece_size(PieceSize));
+        // pieces are only requested if a peer or webseed has them. Nothing listens on this port.
+        builder.set_webseeds({ "http://127.0.0.1:1/" });
+        EXPECT_FALSE(builder.make_checksums().get());
+
+        auto ctor = tr_ctor{ session_ };
+        EXPECT_TRUE(ctor.set_metainfo(builder.benc()));
+        ctor.set_paused(TR_FORCE, true);
+        auto* const tor = createTorrentAndWaitForVerifyDone(&ctor);
+        EXPECT_TRUE(tor->is_done());
+        return tor;
+    }
+
+    // Runs `func` in the session thread and waits until it is done.
+    template<typename Func>
+    void runInSessionThread(Func const& func)
+    {
+        auto done = std::promise<void>{};
+        session_->run_in_session_thread(
+            [&func, &done]()
+            {
+                func();
+                done.set_value();
+            });
+        done.get_future().wait();
+    }
+
+    // Changes a piece on disk without telling the torrent.
+    static void corruptPiece(tr_torrent const* const tor, tr_piece_index_t const piece)
+    {
+        writePiece(tor, piece, std::string(PieceSize, '\0'));
+    }
+
+    // Puts a piece's data on disk and tells the torrent that all of its blocks have arrived.
+    static void receivePiece(tr_torrent* const tor, tr_piece_index_t const piece)
+    {
+        writePiece(tor, piece, contents(uint64_t{ piece } * PieceSize, PieceSize));
+        receiveBlocks(tor, piece);
+    }
+
+    // Tells the torrent that all of a piece's blocks have arrived, which makes it test the piece.
+    static void receiveBlocks(tr_torrent* const tor, tr_piece_index_t const piece)
+    {
+        for (auto [block, end] = tor->block_span_for_piece(piece); block < end; ++block)
+        {
+            tor->on_block_received(block);
+        }
+    }
+
+    // Makes all pieces untested, as they are after loading a resume
+    // file whose mtimes do not match the files on disk.
+    static void forgetCheckedPieces(tr_torrent* const tor)
+    {
+        auto const mtimes = std::vector<time_t>(tor->file_count());
+        tr_torrent::ResumeHelper{ *tor }.load_checked_pieces(tr_bitfield{ tor->piece_count() }, std::data(mtimes));
+    }
+
+    static void setDateDone(tr_torrent* const tor, time_t const when)
+    {
+        tr_torrent::ResumeHelper{ *tor }.load_date_done(when);
+    }
+
+    [[nodiscard]] static time_t dateDone(tr_torrent* const tor)
+    {
+        return tr_torrent::ResumeHelper{ *tor }.date_done();
+    }
+
+    // Returns the pieces that would be requested from a peer that has all of them.
+    [[nodiscard]] static std::vector<tr_piece_index_t> requestedPieces(tr_torrent* const tor)
+    {
+        auto pieces = std::vector<tr_piece_index_t>{};
+        auto const peer = MockSeed{ *tor };
+        for (auto const& [begin, end] : tr_peerMgrGetNextRequests(tor, &peer, tor->block_count()))
+        {
+            for (auto block = begin; block < end; ++block)
+            {
+                if (auto const piece = tor->block_loc(block).piece; std::empty(pieces) || pieces.back() != piece)
+                {
+                    pieces.push_back(piece);
+                }
+            }
+        }
+        return pieces;
+    }
+
+private:
+    class MockSeed final : public tr_peer
+    {
+    public:
+        explicit MockSeed(tr_torrent const& tor)
+            : tr_peer{ tor }
+            , has_{ tor.piece_count() }
+        {
+            has_.set_has_all();
+        }
+
+        [[nodiscard]] Speed get_piece_speed(uint64_t /*now*/, tr_direction /*direction*/) const override
+        {
+            return {};
+        }
+
+        [[nodiscard]] std::string display_name() const override
+        {
+            return "seed";
+        }
+
+        [[nodiscard]] tr_bitfield const& has() const noexcept override
+        {
+            return has_;
+        }
+
+        [[nodiscard]] size_t active_req_count(tr_direction /*direction*/) const noexcept override
+        {
+            return {};
+        }
+
+        void request_blocks(tr_block_span_t const* /*block_spans*/, size_t /*n_spans*/) override
+        {
+        }
+
+        void ban() override
+        {
+        }
+
+    private:
+        tr_bitfield has_;
+    };
+
+    static void writePiece(tr_torrent const* const tor, tr_piece_index_t const piece, std::string_view const data)
+    {
+        auto const file = piece / PiecesPerFile;
+        auto const offset = uint64_t{ piece % PiecesPerFile } * PieceSize;
+        auto const fd = tr_sys_file_open(tr_torrentFindFile(tor, file), TR_SYS_FILE_WRITE, 0600);
+        ASSERT_NE(TR_BAD_SYS_FILE, fd);
+        EXPECT_TRUE(tr_sys_file_write_at(fd, std::data(data), std::size(data), offset, nullptr));
+        EXPECT_TRUE(tr_sys_file_close(fd));
+    }
+
+    // The torrent's data in [offset, offset + size). Has no zeros, and differs from piece to piece.
+    [[nodiscard]] static std::string contents(uint64_t const offset, uint64_t const size)
+    {
+        auto ret = std::string(size, '\0');
+        for (uint64_t i = 0U; i < size; ++i)
+        {
+            ret[i] = static_cast<char>(1U + ((offset + i) % 251U));
+        }
+        return ret;
+    }
+};
+
+TEST_F(TorrentDataTest, readFailsIfFileIsTooShort)
+{
+    auto* const tor = createSeed();
+
+    // cut the first file off after its first piece
+    auto const fd = tr_sys_file_open(tr_torrentFindFile(tor, 0U), TR_SYS_FILE_WRITE, 0600);
+    ASSERT_NE(TR_BAD_SYS_FILE, fd);
+    EXPECT_TRUE(tr_sys_file_truncate(fd, PieceSize));
+    EXPECT_TRUE(tr_sys_file_close(fd));
+
+    runInSessionThread(
+        [&]()
+        {
+            auto buf = std::array<uint8_t, tr_block_info::BlockSize>{};
+            EXPECT_EQ(0, tr_ioRead(*tor, session_->openFiles(), tor->piece_loc(0U), buf));
+            EXPECT_NE(0, tr_ioRead(*tor, session_->openFiles(), tor->piece_loc(1U), buf));
+        });
+
+    tr_torrentRemove(tor, false);
+}
+
+TEST_F(TorrentDataTest, pieceThatFailsItsLazyCheckIsRequested)
+{
+    static auto constexpr GoodPiece = tr_piece_index_t{ 0U };
+    static auto constexpr BadPiece = tr_piece_index_t{ 1U };
+
+    auto* const tor = createSeed();
+    tr_torrentStartNow(tor);
+
+    runInSessionThread(
+        [&]()
+        {
+            corruptPiece(tor, BadPiece);
+            forgetCheckedPieces(tor);
+
+            EXPECT_TRUE(tor->ensure_piece_is_checked(GoodPiece));
+            EXPECT_TRUE(tor->has_piece(GoodPiece));
+            EXPECT_FALSE(tor->ensure_piece_is_checked(BadPiece));
+            EXPECT_FALSE(tor->has_piece(BadPiece));
+
+            tor->do_idle_work();
+            EXPECT_EQ(TR_STATUS_DOWNLOAD, tor->activity());
+            EXPECT_EQ(std::vector{ BadPiece }, requestedPieces(tor));
+        });
+
+    tr_torrentRemove(tor, false);
+}
+
+TEST_F(TorrentDataTest, pieceThatFailsItsLazyCheckAfterTorrentIsDoneIsRequested)
+{
+    static auto constexpr FirstPiece = tr_piece_index_t{ 1U };
+    static auto constexpr SecondPiece = tr_piece_index_t{ 6U };
+
+    auto* const tor = createSeed();
+    tr_torrentStartNow(tor);
+
+    runInSessionThread(
+        [&]()
+        {
+            corruptPiece(tor, FirstPiece);
+            corruptPiece(tor, SecondPiece);
+            forgetCheckedPieces(tor);
+
+            // a peer asks for one of the bad pieces, and it is downloaded again
+            EXPECT_FALSE(tor->ensure_piece_is_checked(FirstPiece));
+            tor->do_idle_work();
+            EXPECT_FALSE(tor->is_done());
+            receivePiece(tor, FirstPiece);
+            tor->do_idle_work();
+            EXPECT_TRUE(tor->is_done());
+
+            // then a peer asks for the other one
+            EXPECT_FALSE(tor->ensure_piece_is_checked(SecondPiece));
+            tor->do_idle_work();
+            EXPECT_FALSE(tor->is_done());
+            EXPECT_EQ(std::vector{ SecondPiece }, requestedPieces(tor));
+        });
+
+    tr_torrentRemove(tor, false);
+}
+
+TEST_F(TorrentDataTest, repairedTorrentIsNotANewDownload)
+{
+    static auto constexpr File = tr_file_index_t{ 1U };
+    static auto constexpr FirstPiece = tr_piece_index_t{ 0U };
+    static auto constexpr SecondPiece = tr_piece_index_t{ PiecesPerFile };
+    static auto constexpr DateDone = time_t{ 1000 };
+
+    auto* const tor = createSeed();
+    tr_torrentStartNow(tor);
+
+    runInSessionThread(
+        [&]()
+        {
+            auto new_downloads = std::vector<bool>{};
+            auto const done_tag = tor->done_.connect_scoped([&new_downloads](tr_torrent*, bool is_new_download)
+                                                            { new_downloads.push_back(is_new_download); });
+            auto notifications = std::vector<bool>{};
+            session_->setTorrentCompletenessCallback(
+                [&notifications](tr_torrent_id_t, tr_completeness completeness, bool was_running)
+                {
+                    if (completeness != TR_LEECH)
+                    {
+                        notifications.push_back(was_running);
+                    }
+                });
+
+            setDateDone(tor, DateDone);
+            tor->bytes_downloaded_ += PieceSize;
+            corruptPiece(tor, FirstPiece);
+            corruptPiece(tor, SecondPiece);
+            forgetCheckedPieces(tor);
+
+            // a piece fails its lazy check and is downloaded again
+            EXPECT_FALSE(tor->ensure_piece_is_checked(FirstPiece));
+            tor->do_idle_work();
+            EXPECT_FALSE(tor->is_done());
+            receivePiece(tor, FirstPiece);
+            tor->do_idle_work();
+            EXPECT_TRUE(tor->is_done());
+            EXPECT_EQ(std::vector{ false }, new_downloads);
+            EXPECT_EQ(std::vector{ false }, notifications);
+            EXPECT_EQ(DateDone, dateDone(tor));
+
+            // but it is a new download if the user wants another file in the meantime
+            EXPECT_FALSE(tor->ensure_piece_is_checked(SecondPiece));
+            tor->do_idle_work();
+            EXPECT_FALSE(tor->is_done());
+            tr_torrentSetFileDLs(tor, &File, 1U, true);
+            receivePiece(tor, SecondPiece);
+            tor->do_idle_work();
+            EXPECT_TRUE(tor->is_done());
+            EXPECT_EQ((std::vector{ false, true }), new_downloads);
+            EXPECT_EQ((std::vector{ false, true }), notifications);
+            EXPECT_NE(DateDone, dateDone(tor));
+
+            session_->setTorrentCompletenessCallback({});
+        });
+
+    tr_torrentRemove(tor, false);
+}
+
+TEST_F(TorrentDataTest, unwantedPieceThatFailsItsLazyCheckIsKept)
+{
+    static auto constexpr File = tr_file_index_t{ 1U };
+    static auto constexpr BadPiece = tr_piece_index_t{ PiecesPerFile };
+
+    auto* const tor = createSeed();
+    tr_torrentSetFileDLs(tor, &File, 1U, false);
+
+    runInSessionThread(
+        [&]()
+        {
+            corruptPiece(tor, BadPiece);
+            forgetCheckedPieces(tor);
+
+            EXPECT_FALSE(tor->ensure_piece_is_checked(BadPiece));
+            EXPECT_TRUE(tor->has_piece(BadPiece));
+        });
+
+    tr_torrentRemove(tor, false);
+}
+
+TEST_F(TorrentDataTest, missingPieceIsKeptByItsLazyCheck)
+{
+    static auto constexpr File = tr_file_index_t{ 1U };
+    static auto constexpr MissingPiece = tr_piece_index_t{ PiecesPerFile };
+
+    auto* const tor = createSeed();
+
+    runInSessionThread(
+        [&]()
+        {
+            session_->close_torrent_files(tor->id());
+            EXPECT_TRUE(tr_sys_path_remove(tr_torrentFindFile(tor, File)));
+            forgetCheckedPieces(tor);
+
+            EXPECT_FALSE(tor->ensure_piece_is_checked(MissingPiece));
+            EXPECT_TRUE(tor->has_piece(MissingPiece));
+        });
+
+    tr_torrentRemove(tor, false);
+}
+
+TEST_F(TorrentDataTest, onlyPieceThatCanBeReadIsCountedAsCorrupt)
+{
+    static auto constexpr File = tr_file_index_t{ 1U };
+    static auto constexpr CorruptPiece = tr_piece_index_t{ 0U };
+    static auto constexpr MissingPiece = tr_piece_index_t{ PiecesPerFile };
+
+    auto* const tor = createSeed();
+    corruptPiece(tor, CorruptPiece);
+    EXPECT_TRUE(tr_sys_path_remove(tr_torrentFindFile(tor, File)));
+    blockingTorrentVerify(tor);
+    tr_torrentStartNow(tor);
+
+    runInSessionThread(
+        [&]()
+        {
+            auto bad_pieces = std::vector<tr_piece_index_t>{};
+            auto const bad_tag = tor->got_bad_piece_.connect_scoped([&bad_pieces](tr_torrent*, tr_piece_index_t piece)
+                                                                    { bad_pieces.push_back(piece); });
+
+            // the downloaded data is wrong, so the piece is tried again
+            receiveBlocks(tor, CorruptPiece);
+            EXPECT_FALSE(tor->has_piece(CorruptPiece));
+            EXPECT_EQ(std::vector{ CorruptPiece }, bad_pieces);
+            EXPECT_EQ(PieceSize, tor->bytes_corrupt_.ever());
+            EXPECT_FALSE(tor->error().is_local_error());
+            tor->do_idle_work();
+            EXPECT_TRUE(tor->is_running());
+
+            // The piece cannot be read back. Nothing shows that its data is
+            // wrong, so it is not reported as bad, which blames peers.
+            // The torrent stops, because trying again could go on forever.
+            receiveBlocks(tor, MissingPiece);
+            EXPECT_FALSE(tor->has_piece(MissingPiece));
+            EXPECT_EQ(std::vector{ CorruptPiece }, bad_pieces);
+            EXPECT_EQ(PieceSize, tor->bytes_corrupt_.ever());
+            EXPECT_TRUE(tor->error().is_local_error());
+            tor->do_idle_work();
+            EXPECT_FALSE(tor->is_running());
+        });
+
+    tr_torrentRemove(tor, false);
+}
+
+TEST_F(TorrentDataTest, fileIsRequestedWhenItIsWantedAfterTorrentIsDone)
+{
+    static auto constexpr File = tr_file_index_t{ 1U };
+    static auto constexpr FirstFilePiece = tr_piece_index_t{ 0U };
+    static auto constexpr SecondFilePiece = tr_piece_index_t{ PiecesPerFile };
+
+    // each file misses a piece, and only the first file is wanted
+    auto* const tor = createSeed();
+    corruptPiece(tor, FirstFilePiece);
+    corruptPiece(tor, SecondFilePiece);
+    blockingTorrentVerify(tor);
+    tr_torrentSetFileDLs(tor, &File, 1U, false);
+    tr_torrentStartNow(tor);
+
+    runInSessionThread(
+        [&]()
+        {
+            EXPECT_FALSE(tor->is_done());
+            receivePiece(tor, FirstFilePiece);
+            tor->do_idle_work();
+            EXPECT_TRUE(tor->is_done());
+
+            tr_torrentSetFileDLs(tor, &File, 1U, true);
+            EXPECT_FALSE(tor->is_done());
+            EXPECT_EQ(std::vector{ SecondFilePiece }, requestedPieces(tor));
+        });
+
+    tr_torrentRemove(tor, false);
+}
+
+#ifndef _WIN32
+
+// While this is alive, opening a file fails with EMFILE.
+class NoMoreOpenFiles
+{
+public:
+    NoMoreOpenFiles()
+    {
+        EXPECT_EQ(0, getrlimit(RLIMIT_NOFILE, &old_limit_));
+        auto limit = old_limit_;
+        limit.rlim_cur = 0U;
+        EXPECT_EQ(0, setrlimit(RLIMIT_NOFILE, &limit));
+    }
+
+    ~NoMoreOpenFiles()
+    {
+        EXPECT_EQ(0, setrlimit(RLIMIT_NOFILE, &old_limit_));
+    }
+
+    NoMoreOpenFiles(NoMoreOpenFiles&&) = delete;
+    NoMoreOpenFiles(NoMoreOpenFiles const&) = delete;
+    NoMoreOpenFiles& operator=(NoMoreOpenFiles&&) = delete;
+    NoMoreOpenFiles& operator=(NoMoreOpenFiles const&) = delete;
+
+private:
+    rlimit old_limit_ = {};
+};
+
+TEST_F(TorrentDataTest, ioFailsIfFileCannotBeOpened)
+{
+    auto* const tor = createSeed();
+
+    runInSessionThread(
+        [&]()
+        {
+            session_->close_torrent_files(tor->id());
+            auto const no_more_open_files = NoMoreOpenFiles{};
+
+            auto buf = std::array<uint8_t, tr_block_info::BlockSize>{};
+            EXPECT_EQ(EMFILE, tr_ioRead(*tor, session_->openFiles(), tor->piece_loc(0U), buf));
+            EXPECT_EQ(EMFILE, tr_ioWrite(*tor, session_->openFiles(), tor->piece_loc(0U), buf));
+        });
+
+    tr_torrentRemove(tor, false);
+}
+
+TEST_F(TorrentDataTest, pieceIsKeptIfItsFileCannotBeOpened)
+{
+    static auto constexpr Piece = tr_piece_index_t{ 0U };
+
+    auto* const tor = createSeed();
+
+    runInSessionThread(
+        [&]()
+        {
+            session_->close_torrent_files(tor->id());
+            forgetCheckedPieces(tor);
+
+            {
+                auto const no_more_open_files = NoMoreOpenFiles{};
+                EXPECT_FALSE(tor->ensure_piece_is_checked(Piece));
+                EXPECT_TRUE(tor->has_piece(Piece));
+            }
+
+            EXPECT_TRUE(tor->ensure_piece_is_checked(Piece));
+        });
+
+    tr_torrentRemove(tor, false);
+}
+
+#endif
+
+} // namespace tr::test

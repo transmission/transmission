@@ -60,6 +60,7 @@ namespace tr::test
 
 class RenameTest_multifileTorrent_Test;
 class RenameTest_singleFilenameTorrent_Test;
+class TorrentDataTest;
 
 } // namespace tr::test
 
@@ -94,6 +95,7 @@ struct tr_torrent
     private:
         friend class tr::test::RenameTest_multifileTorrent_Test;
         friend class tr::test::RenameTest_singleFilenameTorrent_Test;
+        friend class tr::test::TorrentDataTest;
         friend struct tr_torrent;
 
         explicit ResumeHelper(tr_torrent& tor)
@@ -1014,6 +1016,7 @@ struct tr_torrent
 
     sigslot::signal<tr_torrent*, bool /*because_downloaded_last_piece*/> done_;
     sigslot::signal<tr_torrent*, tr_piece_index_t> got_bad_piece_;
+    sigslot::signal<tr_torrent*, tr_piece_index_t> lost_piece_;
     sigslot::signal<tr_torrent*, tr_piece_index_t> piece_completed_;
     sigslot::signal<tr_torrent*> doomed_;
     sigslot::signal<tr_torrent*> got_metainfo_;
@@ -1186,7 +1189,8 @@ private:
         return checked_pieces_.test(piece);
     }
 
-    [[nodiscard]] bool check_piece(tr_piece_index_t piece) const;
+    // Returns an empty optional if the piece could not be read.
+    [[nodiscard]] std::optional<bool> check_piece(tr_piece_index_t piece) const;
 
     [[nodiscard]] constexpr std::optional<uint16_t> effective_idle_limit_minutes() const noexcept
     {
@@ -1262,6 +1266,7 @@ private:
         if (!is_bootstrapping)
         {
             set_dirty();
+            is_repairing_ = is_repairing_ && !wanted;
             recheck_completeness();
         }
     }
@@ -1326,6 +1331,7 @@ private:
     void on_have_all_metainfo();
     void on_piece_completed(tr_piece_index_t piece);
     void on_piece_failed(tr_piece_index_t piece);
+    void on_piece_unreadable(tr_piece_index_t piece);
     void on_file_completed(tr_file_index_t file);
     void on_tracker_response(tr_tracker_event const* event);
 
@@ -1445,6 +1451,10 @@ private:
     bool finished_seeding_by_idle_ = false;
 
     bool needs_completeness_check_ = true;
+
+    // True if the torrent was done until some of its pieces failed their
+    // checksum test. Getting them back does not count as a new download.
+    bool is_repairing_ = false;
 
     bool sequential_download_ = false;
 

@@ -144,7 +144,8 @@ std::optional<tr_sys_file_t> tr_open_files::get(
     bool writable,
     std::string_view const filename,
     tr_file_preallocation allocation,
-    uint64_t file_size)
+    uint64_t file_size,
+    tr_error* setme_error)
 {
     // is there already an entry
     auto key = make_key(tor_id, file_num);
@@ -158,8 +159,10 @@ std::optional<tr_sys_file_t> tr_open_files::get(
         pool_.erase(key); // close so we can re-open as writable
     }
 
+    auto local_error = tr_error{};
+    auto& error = setme_error != nullptr ? *setme_error : local_error;
+
     // create subfolders, if any
-    auto error = tr_error{};
     if (writable)
     {
         if (auto const dir = tr_sys_path_dirname(filename); !tr_sys_dir_create(dir, TR_SYS_DIR_CREATE_PARENTS, 0777, &error))

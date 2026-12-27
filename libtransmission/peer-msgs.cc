@@ -2219,9 +2219,14 @@ void tr_peerMsgsImpl::check_request_timeout(time_t const now)
     {
         ok = tor_.ensure_piece_is_checked(req.index);
 
-        if (!ok)
+        // Dropped: it gets downloaded again, so there's nothing for the user to do.
+        // Still claimed: it was unreadable or is unwanted, so ask the user to check.
+        if (!ok && tor_.has_piece(req.index))
         {
-            tor_.error().set_local_error(fmt::format("Please Verify Local Data! Piece #{:d} is corrupt.", req.index));
+            tor_.error().set_local_error(
+                fmt::format(
+                    "Couldn't verify piece #{:d}. Check that its files are available, then verify local data.",
+                    req.index));
         }
     }
 

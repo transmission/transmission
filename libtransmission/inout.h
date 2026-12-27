@@ -10,6 +10,7 @@
 #endif
 
 #include <cstdint> // uint8_t
+#include <optional>
 #include <span>
 
 #include "libtransmission/error-types.h"
@@ -40,6 +41,7 @@ struct tr_torrent;
     std::span<uint8_t const> writeme);
 
 /**
- * @brief Test to see if the piece matches its metainfo's SHA1 checksum.
+ * @brief Calculate the SHA1 checksum of the piece's local data.
+ * @return the checksum, or an empty optional if the piece could not be read.
  */
-[[nodiscard]] bool tr_ioTestPiece(tr_torrent const& tor, tr_piece_index_t piece);
+[[nodiscard]] std::optional<tr_sha1_digest_t> tr_ioRecalculateHash(tr_torrent const& tor, tr_piece_index_t piece);

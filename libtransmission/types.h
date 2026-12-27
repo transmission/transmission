@@ -738,7 +738,9 @@ using tr_session_ratio_limit_hit_func = std::function<void(tr_torrent_id_t)>;
 
 /**
  * @param was_running whether or not the torrent was running when
- *                    it changed its completeness state
+ *                    it changed its completeness state. Always false
+ *                    when a done torrent only got corrupt pieces back,
+ *                    since clients report a finished download if true.
  */
 using tr_torrent_completeness_func = std::function<void(tr_torrent_id_t, tr_completeness completeness, bool was_running)>;
 
