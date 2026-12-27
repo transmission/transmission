@@ -111,6 +111,7 @@ export class Inspector extends EventTarget {
       ['location', 'Location:'],
       ['hash', 'Hash:'],
       ['privacy', 'Privacy:'],
+      ['sequential', 'Sequential download:'],
       ['origin', 'Origin:'],
       ['date_added', 'Date added:'],
       ['magnet_link', 'Magnet:'],
@@ -514,6 +515,20 @@ export class Inspector extends EventTarget {
       }
     }
     setTextContent(e.info.privacy, string);
+
+    // sequential download
+    if (torrents.length === 0) {
+      string = none;
+    } else {
+      const get = (t) => t.isSequentialDownload();
+      const first = get(torrents[0]);
+      if (torrents.every((t) => get(t) === first)) {
+        string = first ? 'On' : 'Off';
+      } else {
+        string = mixed;
+      }
+    }
+    setTextContent(e.info.sequential, string);
 
     // comment
     if (torrents.length === 0) {
