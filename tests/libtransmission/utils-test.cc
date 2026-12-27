@@ -4,7 +4,9 @@
 // License text can be found in the licenses/ folder.
 
 #include <array>
+#include <chrono>
 #include <cmath> // sqrt()
+#include <cstdint>
 #include <cstring>
 #include <sstream>
 #include <string>
@@ -81,6 +83,18 @@ TEST_F(UtilsTest, mimeTypes)
     EXPECT_EQ("video/x-msvideo"sv, tr_get_mime_type_for_filename(".avi"sv));
     EXPECT_EQ("video/x-msvideo"sv, tr_get_mime_type_for_filename("/path/to/FILENAME.AVI"sv));
     EXPECT_EQ("application/octet-stream"sv, tr_get_mime_type_for_filename("music.ajoijfeisfe"sv));
+}
+
+TEST_F(UtilsTest, timeMsecIsMonotonic)
+{
+    // Speeds and timeouts are computed from tr_time_msec() deltas,
+    // so it must not jump when the system clock is changed.
+    auto const before = std::chrono::steady_clock::now();
+    auto const msec = tr_time_msec();
+    auto const after = std::chrono::steady_clock::now();
+
+    EXPECT_GE(msec, static_cast<uint64_t>(before.time_since_epoch() / 1ms));
+    EXPECT_LE(msec, static_cast<uint64_t>(after.time_since_epoch() / 1ms));
 }
 
 TEST_F(UtilsTest, ratioToString)
