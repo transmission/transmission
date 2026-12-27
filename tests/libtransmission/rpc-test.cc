@@ -618,6 +618,7 @@ TEST_F(RpcTest, sessionGet)
         TR_KEY_default_trackers,
         TR_KEY_dht_enabled,
         TR_KEY_download_dir,
+        TR_KEY_download_dir_favorites,
         TR_KEY_download_dir_free_space,
         TR_KEY_download_queue_enabled,
         TR_KEY_download_queue_size,
@@ -684,6 +685,23 @@ TEST_F(RpcTest, sessionGet)
 
     // cleanup
     tr_torrentRemove(tor, false);
+}
+
+TEST_F(RpcTest, downloadDirFavoritesRoundTrip)
+{
+    auto serde = tr_variant_serde::json();
+    auto const get = R"({"jsonrpc":"2.0","method":"session_get","params":{"fields":["download_dir_favorites"]},"id":1})"sv;
+    EXPECT_EQ(
+        serde.to_string(*serde.parse(R"({"jsonrpc":"2.0","result":{"download_dir_favorites":[]},"id":1})"sv)),
+        makeRequest(session_, get));
+
+    (void)makeRequest(
+        session_,
+        R"({"jsonrpc":"2.0","method":"session_set","params":{"download_dir_favorites":["/downloads","/media/TV"]},"id":1})"sv);
+    EXPECT_EQ(
+        serde.to_string(
+            *serde.parse(R"({"jsonrpc":"2.0","result":{"download_dir_favorites":["/downloads","/media/TV"]},"id":1})"sv)),
+        makeRequest(session_, get));
 }
 
 TEST_F(RpcTest, torrentGet)

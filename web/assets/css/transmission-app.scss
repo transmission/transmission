@@ -1697,6 +1697,83 @@ dialog {
     }
   }
 
+  .destination-folder {
+    background: var(--color-bg-primary);
+    border: 1px solid var(--color-border-default);
+    border-radius: 4px;
+    display: flex;
+    margin-bottom: 15px;
+    position: relative;
+
+    &:focus-within {
+      outline: 2px solid var(--color-bg-selected);
+      outline-offset: -1px;
+    }
+
+    input {
+      background: transparent;
+      border: 0;
+      color: inherit;
+      flex: 1;
+      margin-bottom: 0;
+      min-width: 0;
+      outline: 0;
+      padding: 5px 8px;
+    }
+
+    > button {
+      background: transparent;
+      border: 0;
+      border-radius: 4px;
+      color: inherit;
+      cursor: pointer;
+      display: grid;
+      flex: 0 0 30px;
+      min-height: 28px;
+      padding: 0;
+      place-items: center;
+
+      &:hover {
+        background: var(--color-bg-hover);
+      }
+
+      &[aria-pressed='true'] svg {
+        fill: currentColor;
+      }
+
+      @include viewport-small {
+        flex-basis: 38px;
+        min-height: 38px;
+      }
+    }
+
+    svg {
+      height: 16px;
+      width: 16px;
+    }
+  }
+
+  .favorites-menu {
+    border: 1px solid var(--color-border-default);
+    left: -1px;
+    max-height: 210px;
+    overflow: auto;
+    position: absolute;
+    right: -1px;
+    top: calc(100% + 4px);
+
+    .context-menuitem {
+      background: transparent;
+      border: 0;
+      box-sizing: border-box;
+      color: inherit;
+      display: block;
+      overflow-wrap: anywhere;
+      text-align: left;
+      width: 100%;
+    }
+  }
+
   #auto-start-label {
     margin-left: 5px;
   }

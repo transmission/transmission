@@ -158,6 +158,7 @@ enum // NOLINT(performance-enum-size)
     TR_KEY_download_bytes_per_second,
     TR_KEY_download_count,
     TR_KEY_download_dir,
+    TR_KEY_download_dir_favorites,
     TR_KEY_download_dir_free_space,
     TR_KEY_download_limit,
     TR_KEY_download_limited,

@@ -121,6 +121,7 @@ public:
         tr_preferred_transport::UTP,
         tr_preferred_transport::TCP,
     };
+    std::vector<std::string> download_dir_favorites;
     std::vector<std::string> ip_endpoint_ipv4 = { "https://ip4.transmissionbt.com/" };
     std::vector<std::string> ip_endpoint_ipv6 = { "https://ip6.transmissionbt.com/" };
     std::chrono::milliseconds sleep_per_seconds_during_verify = std::chrono::milliseconds{ 100 };
@@ -165,6 +166,7 @@ public:
         Field<&SessionSettings::default_trackers_str>{ TR_KEY_default_trackers },
         Field<&SessionSettings::dht_enabled>{ TR_KEY_dht_enabled },
         Field<&SessionSettings::download_dir>{ TR_KEY_download_dir },
+        Field<&SessionSettings::download_dir_favorites>{ TR_KEY_download_dir_favorites },
         Field<&SessionSettings::download_queue_enabled>{ TR_KEY_download_queue_enabled },
         Field<&SessionSettings::download_queue_size>{ TR_KEY_download_queue_size },
         Field<&SessionSettings::encryption_mode>{ TR_KEY_encryption },
