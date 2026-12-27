@@ -2389,8 +2389,36 @@ auto renameFindAffectedFiles(tr_torrent const* tor, std::string_view oldpath)
     return indices;
 }
 
+// Whether something other than the renamed file or folder already has the new name.
+bool renameTargetIsTaken(tr_torrent const* tor, std::string_view oldpath, std::string_view newname)
+{
+    auto const is_taken = [oldpath, newname](std::string_view const base)
+    {
+        auto const old = tr_pathbuf{ base, '/', oldpath };
+        auto const old_partial = tr_pathbuf{ old, tr_torrent_files::PartialFileSuffix };
+        auto const parent = tr_sys_path_dirname(old);
+
+        return std::ranges::any_of(
+            std::array<std::string_view, 2>{ ""sv, tr_torrent_files::PartialFileSuffix },
+            [&](std::string_view const suffix)
+            {
+                auto const target = tr_pathbuf{ parent, '/', newname, suffix };
+                // A case-insensitive volume finds the file itself when only capitals change.
+                return tr_sys_path_exists(target) && !tr_sys_path_is_same(target, old) &&
+                    !tr_sys_path_is_same(target, old_partial);
+            });
+    };
+
+    return is_taken(tor->download_dir()) || (!std::empty(tor->incomplete_dir()) && is_taken(tor->incomplete_dir()));
+}
+
 auto renamePath(tr_torrent const* tor, std::string_view oldpath, std::string_view newname)
 {
+    if (renameTargetIsTaken(tor, oldpath, newname))
+    {
+        return tr_error_code_t{ EEXIST };
+    }
+
     tr_error_code_t err = 0;
 
     auto const base = tor->is_done() || std::empty(tor->incomplete_dir()) ? tor->download_dir() : tor->incomplete_dir();
@@ -2409,21 +2437,14 @@ auto renamePath(tr_torrent const* tor, std::string_view oldpath, std::string_vie
             tr_pathbuf{ parent, '/', newname, tr_torrent_files::PartialFileSuffix } :
             tr_pathbuf{ parent, '/', newname };
 
-        auto tmp = errno;
-        bool const tgt_exists = tr_sys_path_exists(tgt);
-        errno = tmp;
+        auto const tmp = errno;
 
-        if (!tgt_exists)
+        if (auto error = tr_error{}; !tr_sys_path_rename(src, tgt, &error))
         {
-            tmp = errno;
-
-            if (auto error = tr_error{}; !tr_sys_path_rename(src, tgt, &error))
-            {
-                err = error.code();
-            }
-
-            errno = tmp;
+            err = error.code();
         }
+
+        errno = tmp;
     }
 
     return err;
