@@ -865,6 +865,22 @@ void tr_session::setSettings(tr_session::Settings&& settings_in, bool force)
         tr_sessionSetPortForwardingEnabled(this, val);
     }
 
+    if (auto const& val = new_settings.natpmp_gateway; force || val != old_settings.natpmp_gateway)
+    {
+        if (auto const addr = tr_address::from_string(val); !std::empty(val) && (!addr || !addr->is_ipv4()))
+        {
+            tr_logAddWarn(
+                fmt::format(
+                    fmt::runtime(_("Ignoring NAT-PMP gateway '{address}': not a valid IPv4 address")),
+                    fmt::arg("address", val)));
+        }
+
+        if (!force)
+        {
+            port_forwarding_->natpmp_gateway_changed();
+        }
+    }
+
     if (port_changed)
     {
         port_forwarding_->local_port_changed();

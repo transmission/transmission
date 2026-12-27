@@ -203,6 +203,16 @@ private:
             return session_.bind_address(TR_AF_INET);
         }
 
+        [[nodiscard]] std::optional<tr_address> natpmp_gateway() const override
+        {
+            if (auto addr = tr_address::from_string(session_.settings_.natpmp_gateway); addr && addr->is_ipv4())
+            {
+                return addr;
+            }
+
+            return {};
+        }
+
         [[nodiscard]] tr_port advertised_peer_port() const override
         {
             return session_.advertisedPeerPort();
