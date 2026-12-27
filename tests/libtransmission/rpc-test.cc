@@ -302,7 +302,7 @@ TEST_F(RpcTest, idAsync)
         }
 
         // cleanup
-        tr_torrentRemove(tor, false);
+        tr_torrentRemove(tor, true);
         EXPECT_TRUE(waitFor([this] { return std::empty(session_->torrents()); }, 5s));
     }
 }
