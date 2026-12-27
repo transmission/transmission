@@ -29,6 +29,7 @@ TEST_F(WebUtilsTest, urlParse)
     auto parsed = tr_urlParse(url);
     EXPECT_TRUE(parsed);
     EXPECT_EQ("http"sv, parsed->scheme);
+    EXPECT_FALSE(parsed->userinfo);
     EXPECT_EQ("1"sv, parsed->host);
     EXPECT_EQ("1"sv, parsed->sitename);
     EXPECT_EQ(""sv, parsed->path);
@@ -166,6 +167,28 @@ TEST_F(WebUtilsTest, urlParse)
     EXPECT_EQ("2001:0db8:11a3:09d7:1f34:8a2e:07a0:765d"sv, parsed->host);
     EXPECT_EQ("/announce"sv, parsed->path);
     EXPECT_EQ(80, parsed->port);
+
+    // userinfo with an implicit port
+    parsed = tr_urlParse("https://user:pass@example.org/announce"sv);
+    ASSERT_TRUE(parsed);
+    EXPECT_EQ("user:pass"sv, parsed->userinfo);
+    EXPECT_EQ("example.org"sv, parsed->host);
+    EXPECT_EQ(443, parsed->port);
+
+    // userinfo with an explicit port
+    parsed = tr_urlParse("https://user:pass@example.org:8443/announce"sv);
+    ASSERT_TRUE(parsed);
+    EXPECT_EQ("example.org"sv, parsed->host);
+    EXPECT_EQ(8443, parsed->port);
+
+    // userinfo with an IPv6 address
+    parsed = tr_urlParse("https://user:pass@[::1]:8443/announce"sv);
+    ASSERT_TRUE(parsed);
+    EXPECT_EQ("[::1]"sv, parsed->host);
+    EXPECT_EQ(8443, parsed->port);
+
+    EXPECT_FALSE(tr_urlParse("https://user:pass@/announce"sv));
+    EXPECT_FALSE(tr_urlParse("https://user:pass@:8443/announce"sv));
 
     // the same link, with and without an empty authority
     for (auto const& magnet :

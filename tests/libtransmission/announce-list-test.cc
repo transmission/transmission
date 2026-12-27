@@ -118,6 +118,19 @@ TEST_F(AnnounceListTest, canNotAddDuplicateAnnounce)
     EXPECT_EQ(1U, announce_list.size());
 }
 
+TEST_F(AnnounceListTest, canAddWithDiffUserinfo)
+{
+    auto constexpr Tier1 = tr_tracker_tier_t{ 1 };
+    auto constexpr Tier2 = tr_tracker_tier_t{ 2 };
+
+    auto announce_list = tr_announce_list{};
+    ASSERT_TRUE(announce_list.add("https://alice@example.org/announce"sv, Tier1));
+    ASSERT_TRUE(announce_list.add("https://bob@example.org/announce"sv, Tier2));
+    EXPECT_EQ(Tier1, announce_list.at(0).tier);
+    EXPECT_EQ(Tier2, announce_list.at(1).tier);
+    EXPECT_FALSE(announce_list.add("https://alice@example.org:443/announce"sv, Tier1));
+}
+
 TEST_F(AnnounceListTest, canNotAddInvalidUrl)
 {
     auto constexpr Tier = tr_tracker_tier_t{ 2 };
@@ -293,6 +306,17 @@ TEST_F(AnnounceListTest, canReplaceWithDiffQuery)
     auto announce_list = tr_announce_list{};
     EXPECT_TRUE(announce_list.add(Announce1, Tier));
     EXPECT_TRUE(announce_list.replace(announce_list.at(0).id, Announce2));
+    EXPECT_EQ(Announce2, announce_list.at(0).announce.sv());
+}
+
+TEST_F(AnnounceListTest, canReplaceWithDiffUserinfo)
+{
+    auto constexpr Announce1 = "https://alice:old@example.org/announce"sv;
+    auto constexpr Announce2 = "https://alice:new@example.org/announce"sv;
+
+    auto announce_list = tr_announce_list{};
+    ASSERT_TRUE(announce_list.add(Announce1));
+    ASSERT_TRUE(announce_list.replace(announce_list.at(0).id, Announce2));
     EXPECT_EQ(Announce2, announce_list.at(0).announce.sv());
 }
 

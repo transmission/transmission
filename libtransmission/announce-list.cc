@@ -205,7 +205,7 @@ tr_tracker_tier_t tr_announce_list::get_tier(tr_tracker_tier_t tier, tr_url_pars
         }
 
         auto const candidate = tr_urlParse(tracker_announce);
-        return candidate->host == announce.host && candidate->path == announce.path;
+        return candidate->userinfo == announce.userinfo && candidate->host == announce.host && candidate->path == announce.path;
     };
 
     auto const it = std::ranges::find_if(trackers_, is_sibling);
@@ -228,9 +228,9 @@ bool tr_announce_list::can_add(tr_url_parsed_t const& announce) const noexcept
         }
 
         auto const tracker_parsed = tr_urlParse(tracker_announce);
-        return tracker_parsed->scheme == announce.scheme && tracker_parsed->host == announce.host &&
-            tracker_parsed->port == announce.port && tracker_parsed->path == announce.path &&
-            tracker_parsed->query == announce.query;
+        return tracker_parsed->scheme == announce.scheme && tracker_parsed->userinfo == announce.userinfo &&
+            tracker_parsed->host == announce.host && tracker_parsed->port == announce.port &&
+            tracker_parsed->path == announce.path && tracker_parsed->query == announce.query;
     };
     return std::ranges::none_of(trackers_, is_same);
 }
