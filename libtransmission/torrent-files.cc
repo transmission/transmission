@@ -68,6 +68,14 @@ using file_func_t = std::function<void(std::string_view filename)>;
     return true;
 }
 
+// Whether both paths name the same directory entry,
+// e.g. because one of them goes through a symlinked folder.
+[[nodiscard]] bool is_same_entry(std::string_view const path1, std::string_view const path2)
+{
+    return tr_sys_path_basename(path1) == tr_sys_path_basename(path2) &&
+        tr_sys_path_is_same(tr_sys_path_dirname(path1), tr_sys_path_dirname(path2));
+}
+
 void depth_first_walk(std::string_view const path, file_func_t const& func, std::optional<int> max_depth = {})
 {
     if (is_folder(path) && (!max_depth || *max_depth > 0))
@@ -209,6 +217,7 @@ bool tr_torrent_files::move(
     auto const paths = std::array<std::string_view, 1>{ old_parent.sv() };
 
     auto err = bool{};
+    auto kept_in_place = bool{};
 
     for (tr_file_index_t i = 0, n = file_count(); i < n; ++i)
     {
@@ -224,7 +233,19 @@ bool tr_torrent_files::move(
 
         if (tr_sys_path_is_same(old_path, path))
         {
-            continue;
+            if (is_same_entry(old_path, path))
+            {
+                kept_in_place = true;
+                continue;
+            }
+
+            // `path` is a symlink or hardlink to `old_path`.
+            // Drop the link so that the file itself gets moved there.
+            if (!tr_sys_path_remove(path, error))
+            {
+                err = true;
+                break;
+            }
         }
 
         tr_logAddTrace(fmt::format("Moving file #{:d} to '{:s}'", i, old_path, path), parent_name);
@@ -235,8 +256,10 @@ bool tr_torrent_files::move(
         }
     }
 
-    // after moving the files, remove any leftover empty directories
-    if (!err)
+    // after moving the files, remove any leftover empty directories.
+    // remove() takes every torrent file it still finds under `old_parent`,
+    // so skip it when some files are already in place and still reachable there.
+    if (!err && !kept_in_place)
     {
         auto const remove_empty_directories = [](std::string_view const path, tr_error* /*err*/)
         {
