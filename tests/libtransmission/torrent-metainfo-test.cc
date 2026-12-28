@@ -94,6 +94,43 @@ TEST_F(TorrentMetainfoTest, bucket)
     }
 }
 
+TEST_F(TorrentMetainfoTest, lengthAndFilesAreMutuallyExclusive)
+{
+    struct LocalTest
+    {
+        std::string_view benc;
+        bool expected_parse_result;
+    };
+
+    // BEP 3: a v1 info dictionary describes either a single file or a file list.
+    // Include both key orders, zero and nonmatching lengths, empty file lists,
+    // valid nested file lengths, and the existing missing-key rejection.
+    static constexpr auto Tests = std::array<LocalTest, 7U>{ {
+        { "d4:infod6:lengthi1e4:name1:a12:piece lengthi16384e6:pieces20:aaaaaaaaaaaaaaaaaaaaee"sv, true },
+        { "d4:infod5:filesld6:lengthi1e4:pathl1:aeee"
+          "4:name1:b12:piece lengthi16384e6:pieces20:aaaaaaaaaaaaaaaaaaaaee"sv,
+          true },
+        { "d4:infod5:filesld6:lengthi1e4:pathl1:aeee6:lengthi1e"
+          "4:name1:b12:piece lengthi16384e6:pieces20:aaaaaaaaaaaaaaaaaaaaee"sv,
+          false },
+        { "d4:infod6:lengthi2e5:filesld6:lengthi1e4:pathl1:aeee"
+          "4:name1:b12:piece lengthi16384e6:pieces20:aaaaaaaaaaaaaaaaaaaaee"sv,
+          false },
+        { "d4:infod5:filesld6:lengthi1e4:pathl1:aeee6:lengthi0e"
+          "4:name1:b12:piece lengthi16384e6:pieces20:aaaaaaaaaaaaaaaaaaaaee"sv,
+          false },
+        { "d4:infod5:filesle6:lengthi1e4:name1:a12:piece lengthi16384e6:pieces20:aaaaaaaaaaaaaaaaaaaaee"sv, false },
+        { "d4:infod4:name1:a12:piece lengthi16384e6:pieces20:aaaaaaaaaaaaaaaaaaaaee"sv, false },
+    } };
+
+    for (auto const& [benc, expected] : Tests)
+    {
+        SCOPED_TRACE(benc);
+        auto metainfo = tr_torrent_metainfo{};
+        EXPECT_EQ(expected, metainfo.parse_benc(benc));
+    }
+}
+
 // 3.00 named these files with the name's path separators replaced by '_'
 TEST_F(TorrentMetainfoTest, migratesLegacyFileForANameWithASlash)
 {
