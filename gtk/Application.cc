@@ -172,6 +172,10 @@ private:
     void presentMainWindow();
     void hideMainWindow();
     void toggleMainWindow();
+    [[nodiscard]] bool can_hide_to_tray() const
+    {
+        return icon_ != nullptr && icon_->is_registered();
+    }
 
     bool winclose();
     void rowChangedCB(std::unordered_set<tr_torrent_id_t> const& torrent_ids, Torrent::ChangeFlags changes);
@@ -821,7 +825,7 @@ void Application::Impl::toggleMainWindow()
     {
         presentMainWindow();
     }
-    else
+    else if (can_hide_to_tray())
     {
         hideMainWindow();
     }
@@ -829,7 +833,7 @@ void Application::Impl::toggleMainWindow()
 
 bool Application::Impl::winclose()
 {
-    if (icon_ != nullptr)
+    if (can_hide_to_tray())
     {
         gtr_action_activate("toggle-main-window");
     }
@@ -1165,6 +1169,10 @@ void Application::Impl::on_prefs_changed(tr_quark const key)
         else if (!show && icon_ != nullptr)
         {
             icon_.reset();
+            if (is_iconified_)
+            {
+                presentMainWindow();
+            }
         }
         break;
 

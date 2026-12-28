@@ -173,29 +173,24 @@ Glib::RefPtr<Gio::SimpleActionGroup> gtr_actions_init(Glib::RefPtr<Gtk::Builder>
 *****
 ****/
 
-namespace
-{
-
-Glib::RefPtr<Gio::SimpleAction> get_action(Glib::ustring const& name)
+Glib::RefPtr<Gio::SimpleAction> gtr_action_get(Glib::ustring const& name)
 {
     return key_to_action.at(name);
 }
 
-} // namespace
-
 void gtr_action_activate(Glib::ustring const& name)
 {
-    get_action(name)->activate();
+    gtr_action_get(name)->activate();
 }
 
 void gtr_action_set_sensitive(Glib::ustring const& name, bool is_sensitive)
 {
-    get_action(name)->set_enabled(is_sensitive);
+    gtr_action_get(name)->set_enabled(is_sensitive);
 }
 
 void gtr_action_set_toggled(Glib::ustring const& name, bool is_toggled)
 {
-    get_action(name)->change_state(is_toggled);
+    gtr_action_get(name)->change_state(is_toggled);
 }
 
 Glib::RefPtr<Glib::Object> gtr_action_get_object(Glib::ustring const& name)
