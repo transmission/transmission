@@ -97,8 +97,9 @@ typedef struct PieceInfo
         return noBlink || [self isAvailabilityHigh:oldVal] ? HighColor : BlinkColor;
     }
 
-    CGFloat percent = CGFloat(newVal) / kHighPeers;
-    return [[self backgroundColor] blendedColorWithFraction:percent ofColor:HighColor];
+    // Give low peer counts more contrast against the empty cells.
+    CGFloat const fraction = sqrt(CGFloat(newVal) / kHighPeers);
+    return [[self backgroundColor] blendedColorWithFraction:fraction ofColor:HighColor];
 }
 
 - (void)drawRect:(NSRect)dirtyRect
