@@ -1784,6 +1784,9 @@ void tr_announcer_impl::resetTorrent(tr_torrent* tor)
     // copy the tracker counts into the new replacementa
     if (older != nullptr)
     {
+        // Tracker-list edits must retain the torrent's subscription to replies.
+        newer->callback = std::move(older->callback);
+
         for (auto& new_tier : newer->tiers)
         {
             for (auto& new_tracker : new_tier.trackers)
