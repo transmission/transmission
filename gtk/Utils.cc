@@ -36,6 +36,7 @@
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)
 #include <gdkmm/clipboard.h>
+#include <glibmm/variant.h>
 #include <gtkmm/eventcontroller.h>
 #include <gtkmm/gesture.h>
 #include <gtkmm/gestureclick.h>
@@ -50,14 +51,13 @@
 #include <memory>
 #include <stack>
 #include <stdexcept>
+#include <tuple>
 #include <utility>
 
 #include <gdk/gdk.h>
 #include <gtk/gtk.h>
 
 #if GTK_CHECK_VERSION(4, 0, 0) && defined(GDK_WINDOWING_X11)
-#include <optional>
-
 #include <gdk/x11/gdkx.h>
 #endif
 
@@ -333,8 +333,7 @@ bool on_item_view_button_pressed(
 namespace
 {
 
-// NOTE: Estimated position (`get_position_from_allocation` vfunc is private)
-std::optional<guint> get_position_from_allocation(Gtk::ListView& view, double view_x, double view_y)
+Gtk::Widget* get_row_at_pos(Gtk::ListView& view, double view_x, double view_y)
 {
     auto* child = view.pick(view_x, view_y);
     while (child != nullptr && child->get_css_name() != "row")
@@ -342,15 +341,7 @@ std::optional<guint> get_position_from_allocation(Gtk::ListView& view, double vi
         child = child->get_parent();
     }
 
-    if (child == nullptr)
-    {
-        return {};
-    }
-
-    double top_x = 0;
-    double top_y = 0;
-    child->translate_coordinates(view, 0, 0, top_x, top_y);
-    return static_cast<guint>((top_y + view.get_vadjustment()->get_value()) / child->get_allocated_height());
+    return child;
 }
 
 } // namespace
@@ -364,12 +355,10 @@ bool on_item_view_button_pressed(
 {
     if (context_menu_requested)
     {
-        if (auto const position = get_position_from_allocation(view, event_x, event_y); position.has_value())
+        if (auto* const row = get_row_at_pos(view, event_x, event_y);
+            row != nullptr && (row->get_state_flags() & Gtk::StateFlags::SELECTED) == Gtk::StateFlags{})
         {
-            if (auto const selection_model = view.get_model(); !selection_model->is_selected(position.value()))
-            {
-                selection_model->select_item(position.value(), true);
-            }
+            row->activate_action("listitem.select", Glib::Variant<std::tuple<bool, bool>>::create({ false, false }));
         }
 
         if (callback)
@@ -401,7 +390,7 @@ bool on_item_view_button_released(Gtk::TreeView& view, double event_x, double ev
 
 bool on_item_view_button_released(Gtk::ListView& view, double event_x, double event_y)
 {
-    if (!get_position_from_allocation(view, event_x, event_y).has_value())
+    if (get_row_at_pos(view, event_x, event_y) == nullptr)
     {
         view.get_model()->unselect_all();
     }
