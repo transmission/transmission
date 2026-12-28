@@ -64,6 +64,8 @@ struct MetainfoHandler final : public tr::benc::BasicHandler<MaxBencDepth>
     tr_torrent_metainfo& tm_;
     uint32_t piece_size_ = {};
     int64_t length_ = 0;
+    bool has_length_key_ = false;
+    bool has_files_key_ = false;
     std::string encoding_ = "UTF-8";
     std::string_view info_dict_begin_;
     tr_tracker_tier_t tier_ = 0;
@@ -87,7 +89,21 @@ struct MetainfoHandler final : public tr::benc::BasicHandler<MaxBencDepth>
 
     bool Key(std::string_view key, Context const& context) override
     {
-        return BasicHandler::Key(key, context);
+        if (!BasicHandler::Key(key, context))
+        {
+            return false;
+        }
+
+        // BEP 3 requires exactly one of these keys in the v1 info dictionary.
+        has_length_key_ |= pathIs(InfoKey, LengthKey);
+        has_files_key_ |= pathIs(InfoKey, FilesKey);
+        if (has_length_key_ && has_files_key_)
+        {
+            context.error.set(EINVAL, "conflicting 'length' and 'files' keys in info dictionary");
+            return false;
+        }
+
+        return true;
     }
 
     bool StartDict(Context const& context) override
