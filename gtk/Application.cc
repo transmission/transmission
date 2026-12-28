@@ -764,15 +764,14 @@ void Application::Impl::app_setup()
     update_model_once();
 
     /* either show the window or iconify it */
-    if (!start_iconified_)
+    if (!start_iconified_ || icon_ == nullptr)
     {
         wind_->show();
         gtr_action_set_toggled("toggle-main-window", true);
     }
     else
     {
-        gtr_window_set_skip_taskbar_hint(*wind_, icon_ != nullptr);
-        gtr_action_set_toggled("toggle-main-window", false);
+        hideMainWindow();
     }
 }
 
