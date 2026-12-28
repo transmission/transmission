@@ -24,6 +24,7 @@ public:
 
     void refresh();
 
+    [[nodiscard]] bool is_registered() const;
     static bool is_available();
     static std::unique_ptr<SystemTrayIcon> create(Gtk::Window& main_window, Glib::RefPtr<Session> const& core);
 

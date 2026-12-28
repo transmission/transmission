@@ -15,32 +15,39 @@
 #include <glibmm/i18n.h>
 #include <glibmm/ustring.h>
 
-#if !GTKMM_CHECK_VERSION(4, 0, 0)
-#include <giomm/menu.h>
-#include <glibmm/miscutils.h>
-#include <gtkmm/icontheme.h>
-#include <gtkmm/menu.h>
-#if !defined(HAVE_APPINDICATOR)
-#include <gtkmm/statusicon.h>
-#endif
-#endif
-
 #include <string>
 
-#ifdef HAVE_APPINDICATOR
-#ifdef APPINDICATOR_IS_AYATANA
-#include <libayatana-appindicator/app-indicator.h>
-#else
-#include <libappindicator/app-indicator.h>
-#endif
-#endif
-
-#ifdef HAVE_APPINDICATOR
+#if defined(HAVE_STATUS_NOTIFIER)
+#define TR_SYS_TRAY_IMPL_STATUS_NOTIFIER
+#elif defined(HAVE_APPINDICATOR)
 #define TR_SYS_TRAY_IMPL_APPINDICATOR
 #elif !GTKMM_CHECK_VERSION(4, 0, 0)
 #define TR_SYS_TRAY_IMPL_STATUS_ICON
 #else
 #define TR_SYS_TRAY_IMPL_NONE
+#endif
+
+#if defined(TR_SYS_TRAY_IMPL_APPINDICATOR) || defined(TR_SYS_TRAY_IMPL_STATUS_ICON)
+#define TR_SYS_TRAY_USES_GTK_MENU
+#endif
+
+#if defined(TR_SYS_TRAY_USES_GTK_MENU)
+#include <giomm/menu.h>
+#include <glibmm/miscutils.h>
+#include <gtkmm/icontheme.h>
+#include <gtkmm/menu.h>
+#endif
+
+#if defined(TR_SYS_TRAY_IMPL_STATUS_NOTIFIER)
+#include "StatusNotifier.h"
+#elif defined(TR_SYS_TRAY_IMPL_STATUS_ICON)
+#include <gtkmm/statusicon.h>
+#elif defined(TR_SYS_TRAY_IMPL_APPINDICATOR)
+#ifdef APPINDICATOR_IS_AYATANA
+#include <libayatana-appindicator/app-indicator.h>
+#else
+#include <libappindicator/app-indicator.h>
+#endif
 #endif
 
 using namespace std::literals;
@@ -49,7 +56,7 @@ using namespace tr::Values;
 namespace
 {
 
-#if !defined(TR_SYS_TRAY_IMPL_NONE)
+#if defined(TR_SYS_TRAY_USES_GTK_MENU)
 char const* const TrayIconName = "transmission-tray-icon";
 char const* const AppIconName = "transmission";
 #endif
@@ -72,6 +79,15 @@ public:
 
     void refresh();
 
+    [[nodiscard]] bool is_registered() const
+    {
+#if defined(TR_SYS_TRAY_IMPL_STATUS_NOTIFIER)
+        return notifier_.is_registered();
+#else
+        return SystemTrayIcon::is_available();
+#endif
+    }
+
 private:
     static void activated();
     void popup(guint button, guint when);
@@ -81,31 +97,36 @@ private:
 private:
     Glib::RefPtr<Session> const core_;
 
-#if !defined(TR_SYS_TRAY_IMPL_NONE)
+#if defined(TR_SYS_TRAY_USES_GTK_MENU)
     Gtk::Menu* menu_;
 #endif
 
-#if defined(TR_SYS_TRAY_IMPL_APPINDICATOR)
+#if defined(TR_SYS_TRAY_IMPL_STATUS_NOTIFIER)
+    StatusNotifier notifier_;
+#elif defined(TR_SYS_TRAY_IMPL_APPINDICATOR)
     AppIndicator* indicator_;
 #elif defined(TR_SYS_TRAY_IMPL_STATUS_ICON)
     Glib::RefPtr<Gtk::StatusIcon> icon_;
 #endif
 };
 
-#if defined(TR_SYS_TRAY_IMPL_APPINDICATOR)
-
 SystemTrayIcon::Impl::~Impl()
 {
+#if defined(TR_SYS_TRAY_IMPL_APPINDICATOR)
     g_object_unref(indicator_);
+#endif
 }
 
 void SystemTrayIcon::Impl::refresh()
 {
+#if defined(TR_SYS_TRAY_IMPL_STATUS_ICON)
+    icon_->set_tooltip_text(make_tooltip_text());
+#elif defined(TR_SYS_TRAY_IMPL_STATUS_NOTIFIER)
+    notifier_.set_tooltip(make_tooltip_text());
+#endif
 }
 
-#elif defined(TR_SYS_TRAY_IMPL_STATUS_ICON)
-
-SystemTrayIcon::Impl::~Impl() = default;
+#if defined(TR_SYS_TRAY_IMPL_STATUS_ICON)
 
 void SystemTrayIcon::Impl::activated()
 {
@@ -117,21 +138,12 @@ void SystemTrayIcon::Impl::popup(guint /*button*/, guint /*when*/)
     menu_->popup_at_pointer(nullptr);
 }
 
-void SystemTrayIcon::Impl::refresh()
-{
-    icon_->set_tooltip_text(make_tooltip_text());
-}
-
-#else
-
-SystemTrayIcon::Impl::~Impl() = default;
-
 #endif
 
 namespace
 {
 
-#if !defined(TR_SYS_TRAY_IMPL_NONE)
+#if defined(TR_SYS_TRAY_USES_GTK_MENU)
 
 Glib::ustring getIconName()
 {
@@ -155,9 +167,12 @@ SystemTrayIcon::~SystemTrayIcon() = default;
 
 void SystemTrayIcon::refresh()
 {
-#if !defined(TR_SYS_TRAY_IMPL_NONE)
     impl_->refresh();
-#endif
+}
+
+bool SystemTrayIcon::is_registered() const
+{
+    return impl_->is_registered();
 }
 
 bool SystemTrayIcon::is_available()
@@ -177,7 +192,7 @@ std::unique_ptr<SystemTrayIcon> SystemTrayIcon::create(Gtk::Window& main_window,
 SystemTrayIcon::Impl::Impl([[maybe_unused]] Gtk::Window& main_window, Glib::RefPtr<Session> const& core)
     : core_(core)
 {
-#if !defined(TR_SYS_TRAY_IMPL_NONE)
+#if defined(TR_SYS_TRAY_USES_GTK_MENU)
     auto const icon_name = getIconName();
     menu_ = Gtk::make_managed<Gtk::Menu>(gtr_action_get_object<Gio::Menu>("icon-popup"));
     menu_->attach_to_widget(main_window);

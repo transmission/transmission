@@ -10,6 +10,7 @@
 
 #include <giomm/listmodel.h>
 #include <giomm/menumodel.h>
+#include <giomm/simpleaction.h>
 #include <giomm/simpleactiongroup.h>
 #include <glibmm/object.h>
 #include <glibmm/refptr.h>
@@ -22,6 +23,7 @@ Glib::RefPtr<Gio::SimpleActionGroup> gtr_actions_init(Glib::RefPtr<Gtk::Builder>
 void gtr_actions_set_core(Glib::RefPtr<Session> const& core);
 void gtr_actions_handler(Glib::ustring const& action_name, gpointer user_data);
 
+Glib::RefPtr<Gio::SimpleAction> gtr_action_get(Glib::ustring const& name);
 void gtr_action_activate(Glib::ustring const& action_name);
 void gtr_action_set_sensitive(Glib::ustring const& action_name, bool is_sensitive);
 void gtr_action_set_toggled(Glib::ustring const& action_name, bool is_toggled);

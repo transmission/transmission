@@ -75,6 +75,11 @@ GTK 4 client:
 ```bash
 $ sudo apt install gettext libgtkmm-4.0-dev
 ```
+
+For a GTK 4 notification area icon, install `libdbusmenu-glib-dev` before running CMake.
+On desktops with a StatusNotifierWatcher, enable **Show Transmission icon in the notification area**
+under **Preferences → Desktop**.
+
 Qt5 client:
 ```bash
 $ sudo apt install libqt5svg5-dev qttools5-dev
