@@ -222,4 +222,29 @@ TEST_F(TorrentMagnetTest, infoDictElsewhereInTheFileIsRefused)
     EXPECT_FALSE(tr_sys_path_exists(tor->torrent_file()));
 }
 
+TEST_F(TorrentMagnetTest, webseedsArePreservedAfterMetadataCompletes)
+{
+    static auto constexpr InfoDict = "d6:lengthi1e4:name1:a12:piece lengthi16384e6:pieces20:xxxxxxxxxxxxxxxxxxxxe"sv;
+    auto const info_hash = tr_sha1::digest(InfoDict);
+
+    auto const magnet_link = fmt::format(
+        "magnet:?xt=urn:btih:{}&ws=https%3A%2F%2Fexample.com%2Fa&ws=https%3A%2F%2Fexample.org%2Fb",
+        tr_sha1_to_string(info_hash).sv());
+    auto* const ctor = tr_ctorNew(session_);
+    EXPECT_TRUE(ctor->set_metainfo_from_magnet_link(magnet_link));
+    auto* const tor = addPausedTorrent(ctor);
+    ASSERT_NE(nullptr, tor);
+    ASSERT_EQ(2U, tor->webseed_count());
+
+    deliverMetadata(session_, tor, InfoDict);
+
+    EXPECT_TRUE(tor->has_metainfo());
+    ASSERT_EQ(2U, tor->webseed_count());
+    EXPECT_EQ("https://example.com/a"sv, tor->webseed(0U));
+    EXPECT_EQ("https://example.org/b"sv, tor->webseed(1U));
+    EXPECT_EQ(
+        fmt::format("d4:info{}8:url-listl21:https://example.com/a21:https://example.org/bee", InfoDict),
+        readFile(tor->torrent_file()));
+}
+
 } // namespace tr::test
