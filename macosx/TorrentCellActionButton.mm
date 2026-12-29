@@ -8,7 +8,6 @@
 #import "TorrentCell.h"
 
 @interface TorrentCellActionButton ()
-@property(nonatomic) NSTrackingArea* fTrackingArea;
 @property(nonatomic) NSImage* fImage;
 @property(nonatomic) NSImage* fAlternativeImage;
 @property(nonatomic, weak) IBOutlet TorrentCell* torrentCell;
@@ -35,6 +34,10 @@
 
     // disable button click highlighting
     [self.cell setHighlightsBy:NSNoCellMask];
+
+    // Keep hover tracking active only within the visible portion of the button.
+    NSTrackingAreaOptions const options = NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways | NSTrackingInVisibleRect;
+    [self addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect options:options owner:self userInfo:nil]];
 }
 
 - (void)mouseEntered:(NSEvent*)event
@@ -67,18 +70,6 @@
     {
         [self.torrentTableView hoverEventEndedForView:self];
     }
-}
-
-- (void)updateTrackingAreas
-{
-    if (self.fTrackingArea != nil)
-    {
-        [self removeTrackingArea:self.fTrackingArea];
-    }
-
-    NSTrackingAreaOptions opts = (NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways);
-    self.fTrackingArea = [[NSTrackingArea alloc] initWithRect:self.bounds options:opts owner:self userInfo:nil];
-    [self addTrackingArea:self.fTrackingArea];
 }
 
 @end
