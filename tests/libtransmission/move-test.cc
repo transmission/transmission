@@ -4,6 +4,8 @@
 // License text can be found in the licenses/ folder.
 
 #include <algorithm>
+#include <chrono>
+#include <future>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -194,6 +196,31 @@ TEST_F(MoveTest, setLocation)
 
     // cleanup
     tr_torrentRemove(tor, true);
+}
+
+TEST_F(MoveTest, setLocationAsync)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    auto const file = tr_torrentFindFile(tor, 0);
+    ASSERT_FALSE(std::empty(file));
+
+    // A path beneath a regular file cannot be created.
+    auto const invalid_dir = tr_pathbuf{ file, "/target"sv };
+    auto const failed = std::make_shared<std::promise<bool>>();
+    auto failed_result = failed->get_future();
+    tr_torrentSetLocationAsync(tor, invalid_dir, true, [failed](bool success) { failed->set_value(success); });
+    ASSERT_EQ(std::future_status::ready, failed_result.wait_for(std::chrono::milliseconds{ MaxWaitMsec }));
+    EXPECT_FALSE(failed_result.get());
+    EXPECT_EQ(file, tr_torrentFindFile(tor, 0));
+
+    auto const target_dir = tr_pathbuf{ session_->configDir(), "/target"sv };
+    auto const moved = std::make_shared<std::promise<bool>>();
+    auto moved_result = moved->get_future();
+    tr_torrentSetLocationAsync(tor, target_dir, true, [moved](bool success) { moved->set_value(success); });
+    ASSERT_EQ(std::future_status::ready, moved_result.wait_for(std::chrono::milliseconds{ MaxWaitMsec }));
+    EXPECT_TRUE(moved_result.get());
+    EXPECT_EQ((tr_pathbuf{ target_dir, '/', tr_torrentFile(tor, 0).name }), tr_torrentFindFile(tor, 0));
+    EXPECT_FALSE(tr_sys_path_exists(file));
 }
 
 } // namespace tr::test

@@ -179,7 +179,11 @@ struct tr_torrent
     {
     }
 
-    void set_location(std::string_view location, bool move_from_old_path, int volatile* setme_state);
+    void set_location(
+        std::string_view location,
+        bool move_from_old_path,
+        int volatile* setme_state,
+        std::function<void(bool)> callback = {});
 
     void rename_path(std::string_view oldpath, std::string_view newname, tr_torrent_rename_done_func&& callback);
 
@@ -1336,7 +1340,7 @@ private:
 
     void update_file_path(tr_file_index_t file, std::optional<bool> has_file) const;
 
-    void set_location_in_session_thread(std::string_view path, bool move_from_old_path, int volatile* setme_state);
+    bool set_location_in_session_thread(std::string_view path, bool move_from_old_path);
 
     void rename_path_in_session_thread(
         std::string_view oldpath,
