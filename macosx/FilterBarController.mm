@@ -51,6 +51,7 @@ typedef NS_ENUM(NSInteger, FilterTypeTag) {
 - (void)awakeFromNib
 {
     [super awakeFromNib];
+
     //localizations
     self.fNoFilterButton.title = NSLocalizedString(@"All", "Filter Bar -> filter button");
     self.fActiveFilterButton.title = NSLocalizedString(@"Active", "Filter Bar -> filter button");
@@ -124,7 +125,7 @@ typedef NS_ENUM(NSInteger, FilterTypeTag) {
         }
         filterSearchTypeTitle = [filterSearchMenu itemWithTag:FilterTypeTagName].title;
     }
-    self.fSearchField.placeholderString = filterSearchTypeTitle;
+    [self updateSearchFieldForScope:filterSearchTypeTitle];
 
     NSString* searchString;
     if ((searchString = [NSUserDefaults.standardUserDefaults stringForKey:@"FilterSearchString"]))
@@ -305,7 +306,7 @@ typedef NS_ENUM(NSInteger, FilterTypeTag) {
 
         [NSUserDefaults.standardUserDefaults setObject:filterType forKey:@"FilterSearchType"];
 
-        self.fSearchField.placeholderString = [sender title];
+        [self updateSearchFieldForScope:[sender title]];
     }
 
     [NSNotificationCenter.defaultCenter postNotificationName:@"ApplyFilter" object:nil];
@@ -408,6 +409,13 @@ typedef NS_ENUM(NSInteger, FilterTypeTag) {
 
 #pragma mark - Private
 
+- (void)updateSearchFieldForScope:(NSString*)title
+{
+    self.fSearchField.placeholderString = title;
+    self.fSearchField.cell.accessibilityLabel = [NSString
+        localizedStringWithFormat:NSLocalizedString(@"Filter transfers by %@", "Filter bar -> accessibility, search scope"), title];
+}
+
 - (void)updateGroupsButton
 {
     NSInteger const groupIndex = [NSUserDefaults.standardUserDefaults integerForKey:@"FilterGroup"];
@@ -429,6 +437,7 @@ typedef NS_ENUM(NSInteger, FilterTypeTag) {
 
     [self.fGroupsButton.menu itemAtIndex:0].image = icon;
     self.fGroupsButton.toolTip = toolTip;
+    self.fGroupsButton.cell.accessibilityLabel = toolTip;
 }
 
 - (void)updateGroups:(NSNotification*)notification

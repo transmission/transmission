@@ -5,12 +5,15 @@
 #import <AppKit/AppKit.h>
 
 @class Torrent;
+@class TorrentCell;
 
 extern CGFloat const kGroupSeparatorHeight;
 
 @interface TorrentTableView : NSOutlineView<NSOutlineViewDelegate, NSAnimationDelegate, NSPopoverDelegate, NSMenuItemValidation>
 
 - (void)reloadVisibleRows;
+
+- (NSArray<NSAccessibilityCustomAction*>*)accessibilityActionsForTorrentCell:(TorrentCell*)cell;
 
 - (BOOL)isGroupCollapsed:(NSInteger)value;
 - (void)removeCollapsedGroup:(NSInteger)value;

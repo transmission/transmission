@@ -6,6 +6,39 @@
 
 #import "Utils.h"
 
+NSColor* secondaryLabelColorForSmallText()
+{
+    // The standard secondary color can fall below 4.5:1 for small labels on light backgrounds.
+    static NSColor* const color = [NSColor colorWithName:nil dynamicProvider:^NSColor*(NSAppearance* appearance) {
+        NSAppearanceName const match = [appearance bestMatchFromAppearancesWithNames:@[
+            NSAppearanceNameAqua,
+            NSAppearanceNameDarkAqua,
+            NSAppearanceNameAccessibilityHighContrastAqua,
+            NSAppearanceNameAccessibilityHighContrastDarkAqua
+        ]];
+        if ([match isEqualToString:NSAppearanceNameAccessibilityHighContrastAqua] ||
+            [match isEqualToString:NSAppearanceNameAccessibilityHighContrastDarkAqua])
+        {
+            return NSColor.labelColor;
+        }
+        return [NSColor.labelColor colorWithAlphaComponent:0.7];
+    }];
+    return color;
+}
+
+bool isCurrentOutlineItem(NSView* view, id item)
+{
+    NSView* document = view.enclosingScrollView.documentView;
+    if (!item || ![document isKindOfClass:NSOutlineView.class])
+    {
+        return false;
+    }
+
+    NSOutlineView* outline = (NSOutlineView*)document;
+    NSInteger const row = [outline rowForView:view];
+    return row >= 0 && row < outline.numberOfRows && [outline itemAtRow:row] == item;
+}
+
 bool isSpeedEqual(CGFloat old_speed, CGFloat new_speed)
 {
     static CGFloat constexpr kSpeedCompareEps = 0.1 / 2;
