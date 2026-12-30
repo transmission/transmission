@@ -39,6 +39,20 @@
     return self;
 }
 
+- (void)awakeFromNib
+{
+    [super awakeFromNib];
+    self.fRevealDataButton.cell.accessibilityLabel = NSLocalizedString(@"Show the data file in Finder", "Inspector -> accessibility");
+    self.fCommentView.accessibilityLabel = NSLocalizedString(@"Comment", "Inspector -> accessibility");
+    self.fHashField.cell.accessibilityLabel = NSLocalizedString(@"Hash", "Inspector -> accessibility");
+    self.fSecureField.cell.accessibilityLabel = NSLocalizedString(@"Torrent privacy", "Inspector -> accessibility");
+    self.fDataLocationField.cell.accessibilityLabel = NSLocalizedString(@"Data file", "Inspector -> accessibility");
+    self.fLastDataLocationField.cell.accessibilityLabel = NSLocalizedString(@"Last location", "Inspector -> accessibility");
+    self.fCreatorField.cell.accessibilityLabel = NSLocalizedString(@"Creator", "Inspector -> accessibility");
+    self.fDateCreatedField.cell.accessibilityLabel = NSLocalizedString(@"Created on", "Inspector -> accessibility");
+    self.fPiecesField.cell.accessibilityLabel = NSLocalizedString(@"Pieces", "Inspector -> accessibility");
+}
+
 - (void)setInfoForTorrents:(NSArray<Torrent*>*)torrents
 {
     //don't check if it's the same in case the metadata changed

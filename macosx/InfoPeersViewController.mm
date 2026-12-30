@@ -49,6 +49,9 @@ static NSString* const kWebSeedAnimationId = @"webSeed";
 - (void)awakeFromNib
 {
     [super awakeFromNib];
+    self.fPeerTable.accessibilityLabel = NSLocalizedString(@"Peers", "InfoPeersViewController -> accessibility");
+    self.fWebSeedTable.accessibilityLabel = NSLocalizedString(@"Web Seeds", "InfoPeersViewController -> accessibility");
+
     CGFloat const height = [NSUserDefaults.standardUserDefaults floatForKey:@"InspectorContentHeightPeers"];
     if (height != 0.0)
     {
@@ -70,6 +73,8 @@ static NSString* const kWebSeedAnimationId = @"webSeed";
     [self.fPeerTable tableColumnWithIdentifier:@"Encryption"].headerToolTip = NSLocalizedString(
         @"Encrypted Connection",
         "inspector -> peer table -> header tool tip");
+    [self.fPeerTable tableColumnWithIdentifier:@"Encryption"]
+        .headerCell.accessibilityLabel = [self.fPeerTable tableColumnWithIdentifier:@"Encryption"].headerToolTip;
     [self.fPeerTable tableColumnWithIdentifier:@"Progress"].headerToolTip = NSLocalizedString(@"Available", "inspector -> peer table -> header tool tip");
     [self.fPeerTable tableColumnWithIdentifier:@"DL From"].headerToolTip = NSLocalizedString(@"Downloading From Peer", "inspector -> peer table -> header tool tip");
     [self.fPeerTable tableColumnWithIdentifier:@"UL To"].headerToolTip = NSLocalizedString(@"Uploading To Peer", "inspector -> peer table -> header tool tip");
@@ -354,7 +359,9 @@ static NSString* const kWebSeedAnimationId = @"webSeed";
 
         if ([ident isEqualToString:@"Encryption"])
         {
-            return [peer[@"Encryption"] boolValue] ? [NSImage imageWithSystemSymbolName:@"lock.fill" accessibilityDescription:nil] : nil;
+            return [peer[@"Encryption"] boolValue] ?
+                [NSImage imageWithSystemSymbolName:@"lock.fill" accessibilityDescription:column.headerToolTip] :
+                nil;
         }
         else if ([ident isEqualToString:@"Client"])
         {
