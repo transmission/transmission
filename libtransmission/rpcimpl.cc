@@ -662,6 +662,8 @@ namespace make_torrent_field_helpers
         peer_map.try_emplace(TR_KEY_rate_to_peer, peer.rate_to_peer.base_quantity());
         peer_map.try_emplace(TR_KEY_bytes_to_peer, peer.bytes_to_peer);
         peer_map.try_emplace(TR_KEY_bytes_to_client, peer.bytes_to_client);
+        peer_map.try_emplace(TR_KEY_bytes_total_to_peer, peer.bytes_total_to_peer);
+        peer_map.try_emplace(TR_KEY_bytes_total_to_client, peer.bytes_total_to_client);
         peers_vec.emplace_back(std::move(peer_map));
     }
     return tr_variant{ std::move(peers_vec) };

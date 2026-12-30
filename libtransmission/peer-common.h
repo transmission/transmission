@@ -266,6 +266,11 @@ struct tr_peer
 
     tr_recentHistory<size_t> bytes_sent_to_client;
     tr_recentHistory<size_t> bytes_sent_to_peer;
+
+    // cumulative totals for the lifetime of this connection;
+    // unlike the windowed counts above, these never decrease
+    size_t bytes_total_sent_to_client = 0;
+    size_t bytes_total_sent_to_peer = 0;
 };
 
 // ---
