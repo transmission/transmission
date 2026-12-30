@@ -47,11 +47,10 @@ export class Torrent extends EventTarget {
     return true;
   }
 
-  // fields.files is an array of unions of RPC's "files" and "fileStats" objects.
   updateFiles(files) {
     let changed = false;
     const myfiles = this.fields.files || [];
-    const keys = ['length', 'name', 'bytes_completed', 'wanted', 'priority'];
+    const keys = ['length', 'name', 'bytes_completed'];
 
     for (const [index, f] of files.entries()) {
       const myfile = myfiles[index] || {};
@@ -76,8 +75,11 @@ export class Torrent extends EventTarget {
     for (const [key, value] of Object.entries(data)) {
       switch (key) {
         case 'files':
-        case 'file_stats': // merge files and file_stats together
           changed |= this.updateFiles(value);
+          break;
+        case 'bytes_completed':
+        case 'priorities':
+        case 'wanted':
           break;
         case 'tracker_stats': // 'tracker_stats' is a superset of 'trackers'...
           changed |= this.setField(this.fields, 'trackers', value);
@@ -89,6 +91,19 @@ export class Torrent extends EventTarget {
           break;
         default:
           changed |= this.setField(this.fields, key, value);
+      }
+    }
+
+    const files = this.fields.files ?? [];
+    for (const [property, values] of [
+      ['bytes_completed', data.bytes_completed],
+      ['priority', data.priorities],
+      ['wanted', data.wanted],
+    ]) {
+      if (values?.length === files.length) {
+        for (const [index, value] of values.entries()) {
+          changed |= this.setField(files[index], property, value);
+        }
       }
     }
 
@@ -258,7 +273,10 @@ export class Torrent extends EventTarget {
 
   // derived accessors
   hasExtraInfo() {
-    return 'hash_string' in this.fields;
+    return (
+      'hash_string' in this.fields &&
+      this.fields.files?.length === this.getFileCount()
+    );
   }
   isSeeding() {
     return this.getStatus() === Torrent._StatusSeed;
@@ -647,14 +665,16 @@ Torrent.Fields.InfoExtra = [
 // fields used in the inspector which need to be periodically refreshed
 Torrent.Fields.StatsExtra = [
   'activity_date',
+  'bytes_completed',
   'corrupt_ever',
   'desired_available',
   'downloaded_ever',
-  'file_stats',
   'have_unchecked',
   'have_valid',
   'peers',
+  'priorities',
   'start_date',
   'tracker_stats',
+  'wanted',
   'webseeds_ex',
 ];

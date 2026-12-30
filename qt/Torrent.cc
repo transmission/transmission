@@ -164,6 +164,8 @@ QIcon Torrent::getMimeTypeIcon() const
 Torrent::fields_t Torrent::update(tr_quark const* keys, tr_variant const* const* values, size_t n)
 {
     auto changed = fields_t{};
+    tr_variant const* priorities = nullptr;
+    tr_variant const* wanted = nullptr;
 
     for (size_t pos = 0; pos < n; ++pos)
     {
@@ -191,7 +193,6 @@ Torrent::fields_t Torrent::update(tr_quark const* keys, tr_variant const* const*
             HANDLE_KEY(edit_date, edit_date, EDIT_DATE)
             HANDLE_KEY(error, error, TORRENT_ERROR)
             HANDLE_KEY(eta, eta, ETA)
-            HANDLE_KEY(file_stats, files, FILES)
             HANDLE_KEY(files, files, FILES)
             HANDLE_KEY(file_count, file_count, FILE_COUNT)
             HANDLE_KEY(hash_string, hash, HASH)
@@ -237,6 +238,14 @@ Torrent::fields_t Torrent::update(tr_quark const* keys, tr_variant const* const*
             HANDLE_KEY(uploaded_ever, uploaded_ever, UPLOADED_EVER)
             HANDLE_KEY(webseeds_sending_to_us, webseeds_sending_to_us, WEBSEEDS_SENDING_TO_US)
 #undef HANDLE_KEY
+
+        case TR_KEY_priorities:
+            priorities = child;
+            break;
+
+        case TR_KEY_wanted:
+            wanted = child;
+            break;
 
 #define HANDLE_KEY(key, bit) \
     case TR_KEY_##key: \
@@ -290,6 +299,23 @@ Torrent::fields_t Torrent::update(tr_quark const* keys, tr_variant const* const*
             }
         }
     }
+
+    auto const update_file_property = [this, &changed](tr_variant const* list, auto member)
+    {
+        auto const* file_values = list != nullptr ? list->get_if<tr_variant::Vector>() : nullptr;
+        if (file_values != nullptr && file_values->size() == files_.size())
+        {
+            for (size_t i = 0; i < files_.size(); ++i)
+            {
+                if (change(files_[i].*member, &(*file_values)[i]))
+                {
+                    changed.set(FILES);
+                }
+            }
+        }
+    };
+    update_file_property(priorities, &TorrentFile::priority);
+    update_file_property(wanted, &TorrentFile::wanted);
 
     return changed;
 }

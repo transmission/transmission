@@ -858,6 +858,62 @@ TEST_F(RpcTest, torrentGetLegacy)
     tr_torrentRemove(tor, false);
 }
 
+TEST_F(RpcTest, torrentGetFileProperties)
+{
+    ASSERT_NE(zeroTorrentInit(ZeroTorrentState::NoFiles), nullptr);
+
+    auto json = tr_variant_serde::json();
+    auto const response = json.parse(makeRequest(session_, R"json({
+        "jsonrpc":"2.0", "id":1, "method":"torrent_get", "params":{
+            "fields":["file_stats","files","priorities","wanted","bytes_completed"]
+        }
+    })json"sv));
+    ASSERT_TRUE(response);
+    auto const* const response_map = response->get_if<tr_variant::Map>();
+    ASSERT_NE(response_map, nullptr);
+    auto const* const result = response_map->find_if<tr_variant::Map>(TR_KEY_result);
+    ASSERT_NE(result, nullptr);
+    auto const* const torrents = result->find_if<tr_variant::Vector>(TR_KEY_torrents);
+    ASSERT_NE(torrents, nullptr);
+    ASSERT_EQ(torrents->size(), 1U);
+    auto const* const torrent = torrents->front().get_if<tr_variant::Map>();
+    ASSERT_NE(torrent, nullptr);
+    EXPECT_EQ(torrent->find(TR_KEY_file_stats), torrent->end());
+
+    auto const* const files = torrent->find_if<tr_variant::Vector>(TR_KEY_files);
+    ASSERT_NE(files, nullptr);
+    ASSERT_FALSE(files->empty());
+    for (auto const field : { TR_KEY_priorities, TR_KEY_wanted, TR_KEY_bytes_completed })
+    {
+        auto const* const values = torrent->find_if<tr_variant::Vector>(field);
+        ASSERT_NE(values, nullptr);
+        ASSERT_EQ(values->size(), files->size());
+    }
+    EXPECT_NE(torrent->find_if<tr_variant::Vector>(TR_KEY_wanted)->front().get_if<bool>(), nullptr);
+
+    auto const legacy_response = json.parse(makeRequest(session_, R"json({
+        "method":"torrent-get", "arguments":{"format":"table","fields":["fileStats"]}
+    })json"sv));
+    ASSERT_TRUE(legacy_response);
+    auto const* const legacy_response_map = legacy_response->get_if<tr_variant::Map>();
+    ASSERT_NE(legacy_response_map, nullptr);
+    auto const* const arguments = legacy_response_map->find_if<tr_variant::Map>(TR_KEY_arguments);
+    ASSERT_NE(arguments, nullptr);
+    auto const* const rows = arguments->find_if<tr_variant::Vector>(TR_KEY_torrents);
+    ASSERT_NE(rows, nullptr);
+    ASSERT_EQ(rows->size(), 2U);
+    auto const* const header = rows->front().get_if<tr_variant::Vector>();
+    ASSERT_NE(header, nullptr);
+    ASSERT_EQ(header->size(), 1U);
+    EXPECT_EQ(header->front().value_if<std::string_view>(), "fileStats"sv);
+    auto const* const row = rows->back().get_if<tr_variant::Vector>();
+    ASSERT_NE(row, nullptr);
+    ASSERT_EQ(row->size(), 1U);
+    auto const* const legacy_file_stats = row->front().get_if<tr_variant::Vector>();
+    ASSERT_NE(legacy_file_stats, nullptr);
+    EXPECT_EQ(legacy_file_stats->size(), files->size());
+}
+
 namespace free_space_test
 {
 constexpr std::string_view BadRequest = R"json({

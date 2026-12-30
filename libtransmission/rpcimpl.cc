@@ -1006,10 +1006,11 @@ namespace make_torrent_field_helpers
                                        make_torrent_info_map(tor, fields, field_count);
 }
 
-[[nodiscard]] std::pair<JsonRpc::Error::Code, std::string> torrentGet(
+[[nodiscard]] std::pair<JsonRpc::Error::Code, std::string> torrentGetImpl(
     tr_session* session,
     tr_variant::Map const& args_in,
-    tr_variant::Map& args_out)
+    tr_variant::Map& args_out,
+    bool is_legacy)
 {
     using namespace JsonRpc;
 
@@ -1042,7 +1043,8 @@ namespace make_torrent_field_helpers
         {
             if (auto const field_sv = field.value_if<std::string_view>())
             {
-                if (auto const key = tr_quark_lookup(*field_sv); key && isSupportedTorrentGetField(*key))
+                if (auto const key = tr_quark_lookup(*field_sv);
+                    key && isSupportedTorrentGetField(*key) && (is_legacy || *key != TR_KEY_file_stats))
                 {
                     keys.emplace_back(*key);
                 }
@@ -1071,6 +1073,12 @@ namespace make_torrent_field_helpers
 
     args_out.try_emplace(TR_KEY_torrents, std::move(torrents_vec));
     return { Error::SUCCESS, std::string{} }; // no error message
+}
+
+void torrentGet(tr_session* session, tr_variant::Map const& args_in, tr_rpc_idle_data* data)
+{
+    auto const [err, errmsg] = torrentGetImpl(session, args_in, data->args_out, !data->is_jsonrpc);
+    tr_rpc_idle_done(data, err, errmsg);
 }
 
 // ---
@@ -2806,7 +2814,7 @@ using SessionAccessors = std::pair<SessionGetter, SessionSetter>;
 
 using SyncHandler = std::pair<JsonRpc::Error::Code, std::string> (*)(tr_session*, tr_variant::Map const&, tr_variant::Map&);
 
-auto const sync_handlers = small::max_size_map<tr_quark, std::pair<SyncHandler, bool /*has_side_effects*/>, 20U>{ {
+auto const sync_handlers = small::max_size_map<tr_quark, std::pair<SyncHandler, bool /*has_side_effects*/>, 19U>{ {
     { TR_KEY_free_space, { freeSpace, false } },
     { TR_KEY_group_get, { groupGet, false } },
     { TR_KEY_group_set, { groupSet, true } },
@@ -2818,7 +2826,6 @@ auto const sync_handlers = small::max_size_map<tr_quark, std::pair<SyncHandler, 
     { TR_KEY_session_get, { sessionGet, false } },
     { TR_KEY_session_set, { sessionSet, true } },
     { TR_KEY_session_stats, { sessionStats, false } },
-    { TR_KEY_torrent_get, { torrentGet, false } },
     { TR_KEY_torrent_reannounce, { torrentReannounce, true } },
     { TR_KEY_torrent_remove, { torrentRemove, true } },
     { TR_KEY_torrent_set, { torrentSet, true } },
@@ -2829,12 +2836,13 @@ auto const sync_handlers = small::max_size_map<tr_quark, std::pair<SyncHandler, 
     { TR_KEY_torrent_verify, { torrentVerify, true } },
 } };
 
-using AsyncHandler = void (*)(tr_session*, tr_variant::Map const&, tr_rpc_idle_data*);
+using CallbackHandler = void (*)(tr_session*, tr_variant::Map const&, tr_rpc_idle_data*);
 
-auto const async_handlers = small::max_size_map<tr_quark, std::pair<AsyncHandler, bool /*has_side_effects*/>, 4U>{ {
+auto const callback_handlers = small::max_size_map<tr_quark, std::pair<CallbackHandler, bool /*has_side_effects*/>, 5U>{ {
     { TR_KEY_blocklist_update, { blocklistUpdate, true } },
     { TR_KEY_port_test, { portTest, false } },
     { TR_KEY_torrent_add, { torrentAdd, true } },
+    { TR_KEY_torrent_get, { torrentGet, false } },
     { TR_KEY_torrent_rename_path, { torrentRenamePath, true } },
 } };
 
@@ -2918,7 +2926,7 @@ void tr_rpc_request_exec_impl(tr_session* session, tr_variant& request, tr_rpc_r
 
     auto const is_notification = is_jsonrpc && !data->id.has_value();
 
-    if (auto const handler = async_handlers.find(method_key); handler != std::end(async_handlers))
+    if (auto const handler = callback_handlers.find(method_key); handler != std::end(callback_handlers))
     {
         auto const& [func, has_side_effects] = handler->second;
         if (is_notification && !has_side_effects)
