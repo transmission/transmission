@@ -221,8 +221,6 @@ Application::Application(
     timer->setInterval(InternRefreshIntervalMsec);
     timer->start();
 
-    maybeUpdateBlocklist();
-
     if (!first_time)
     {
         session_->restart();
@@ -393,7 +391,7 @@ void Application::refreshPref(tr_quark key) const
 
 void Application::maybeUpdateBlocklist() const
 {
-    if (!prefs_.get<bool>(TR_KEY_blocklist_updates_enabled))
+    if (!prefs_.get<bool>(TR_KEY_blocklist_enabled) || !prefs_.get<bool>(TR_KEY_blocklist_updates_enabled))
     {
         return;
     }
@@ -402,10 +400,9 @@ void Application::maybeUpdateBlocklist() const
     auto const next_update_at = last_updated_at.addDays(7);
     auto const now = QDateTime::currentDateTime();
 
-    if (now < next_update_at)
+    if (now >= next_update_at)
     {
         session_->updateBlocklist();
-        prefs_.set(TR_KEY_blocklist_date, now);
     }
 }
 
@@ -414,6 +411,7 @@ void Application::onSessionSourceChanged() const
     session_->initTorrents();
     session_->refreshSessionStats();
     session_->refreshSessionInfo();
+    maybeUpdateBlocklist();
 }
 
 void Application::refreshTorrents()
