@@ -54,6 +54,22 @@ static tr_session* fLib = NULL;
 - (void)awakeFromNib
 {
     [super awakeFromNib];
+    self.fUploadedLabelField.cell.accessibilityElement = NO;
+    self.fDownloadedLabelField.cell.accessibilityElement = NO;
+    self.fRatioLabelField.cell.accessibilityElement = NO;
+    self.fTimeLabelField.cell.accessibilityElement = NO;
+    self.fNumOpenedLabelField.cell.accessibilityElement = NO;
+
+    self.fUploadedField.cell.accessibilityLabel = NSLocalizedString(@"Uploaded this session", "StatsWindowController -> accessibility");
+    self.fDownloadedField.cell.accessibilityLabel = NSLocalizedString(@"Downloaded this session", "StatsWindowController -> accessibility");
+    self.fRatioField.cell.accessibilityLabel = NSLocalizedString(@"Session Ratio", "StatsWindowController -> accessibility");
+    self.fTimeField.cell.accessibilityLabel = NSLocalizedString(@"Running time this session", "StatsWindowController -> accessibility");
+    self.fNumOpenedField.cell.accessibilityLabel = NSLocalizedString(@"Program Started", "StatsWindowController -> accessibility");
+    self.fUploadedAllField.cell.accessibilityLabel = NSLocalizedString(@"Uploaded", "StatsWindowController -> accessibility");
+    self.fDownloadedAllField.cell.accessibilityLabel = NSLocalizedString(@"Downloaded", "StatsWindowController -> accessibility");
+    self.fRatioAllField.cell.accessibilityLabel = NSLocalizedString(@"Ratio", "StatsWindowController -> accessibility");
+    self.fTimeAllField.cell.accessibilityLabel = NSLocalizedString(@"Running Time", "StatsWindowController -> accessibility");
+
     [self updateStats];
 
     __weak __auto_type weakSelf = self;

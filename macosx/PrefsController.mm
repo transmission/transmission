@@ -83,6 +83,12 @@ static NSString* const kWebUIURLFormat = @"http://localhost:%ld/";
 @property(nonatomic) IBOutlet NSTextField* fSpeedLimitUploadField;
 @property(nonatomic) IBOutlet NSTextField* fSpeedLimitDownloadField;
 @property(nonatomic) IBOutlet NSPopUpButton* fAutoSpeedDayTypePopUp;
+@property(nonatomic) IBOutlet NSDatePicker* fSpeedEndTime;
+@property(nonatomic) IBOutlet NSDatePicker* fSpeedStartTime;
+@property(nonatomic) IBOutlet NSImageView* fSpeedLimitImageView;
+@property(nonatomic) IBOutlet NSPopUpButton* fSeedingSoundPopUp;
+@property(nonatomic) IBOutlet NSPopUpButton* fDownloadSoundPopUp;
+@property(nonatomic) IBOutlet NSTextField* fRPCUsernameField;
 
 @property(nonatomic) IBOutlet NSTextField* fPeersGlobalField;
 @property(nonatomic) IBOutlet NSTextField* fPeersTorrentField;
@@ -197,9 +203,45 @@ static NSString* const kWebUIURLFormat = @"http://localhost:%ld/";
     }
 }
 
+- (void)setupAccessibility
+{
+    self.fImportFolderPopUp.cell.accessibilityLabel = NSLocalizedString(@"Watch folder", "Preferences -> accessibility");
+    self.fFolderPopUp.cell.accessibilityLabel = NSLocalizedString(@"Download location", "Preferences -> accessibility");
+    self.fIncompleteFolderPopUp.cell.accessibilityLabel = NSLocalizedString(@"Incomplete download location", "Preferences -> accessibility");
+    self.fDoneScriptPopUp.cell.accessibilityLabel = NSLocalizedString(@"Completion script", "Preferences -> accessibility");
+    self.fDownloadSoundPopUp.cell.accessibilityLabel = NSLocalizedString(@"Download completion sound", "Preferences -> accessibility");
+    self.fSeedingSoundPopUp.cell.accessibilityLabel = NSLocalizedString(@"Seeding completion sound", "Preferences -> accessibility");
+    self.fRatioStopField.cell.accessibilityLabel = NSLocalizedString(@"Stop seeding at ratio", "Preferences -> accessibility");
+    self.fIdleStopField.cell.accessibilityLabel = NSLocalizedString(@"Stop seeding after inactivity in minutes", "Preferences -> accessibility");
+    self.fQueueDownloadField.cell.accessibilityLabel = NSLocalizedString(@"Maximum active downloads", "Preferences -> accessibility");
+    self.fQueueSeedField.cell.accessibilityLabel = NSLocalizedString(@"Maximum active seeds", "Preferences -> accessibility");
+    self.fStalledField.cell.accessibilityLabel = NSLocalizedString(@"Stalled transfer timeout in minutes", "Preferences -> accessibility");
+    self.fDownloadField.cell.accessibilityLabel = NSLocalizedString(@"Global download limit in KB/s", "Preferences -> accessibility");
+    self.fUploadField.cell.accessibilityLabel = NSLocalizedString(@"Global upload limit in KB/s", "Preferences -> accessibility");
+    self.fSpeedLimitDownloadField.cell.accessibilityLabel = NSLocalizedString(@"Alternative download limit in KB/s", "Preferences -> accessibility");
+    self.fSpeedLimitUploadField.cell.accessibilityLabel = NSLocalizedString(@"Alternative upload limit in KB/s", "Preferences -> accessibility");
+    self.fAutoSpeedDayTypePopUp.cell.accessibilityLabel = NSLocalizedString(@"Speed limit days", "Preferences -> accessibility");
+    self.fSpeedStartTime.cell.accessibilityLabel = NSLocalizedString(@"Speed limit start time", "Preferences -> accessibility");
+    self.fSpeedEndTime.cell.accessibilityLabel = NSLocalizedString(@"Speed limit end time", "Preferences -> accessibility");
+    self.fPeersGlobalField.cell.accessibilityLabel = NSLocalizedString(@"Maximum peers overall", "Preferences -> accessibility");
+    self.fPeersTorrentField.cell.accessibilityLabel = NSLocalizedString(@"Maximum peers per transfer", "Preferences -> accessibility");
+    self.fBlocklistURLField.cell.accessibilityLabel = NSLocalizedString(@"Blocklist URL", "Preferences -> accessibility");
+    self.fPortField.cell.accessibilityLabel = NSLocalizedString(@"Peer listening port", "Preferences -> accessibility");
+    self.fRPCPortField.cell.accessibilityLabel = NSLocalizedString(@"Remote access port", "Preferences -> accessibility");
+    self.fRPCUsernameField.cell.accessibilityLabel = NSLocalizedString(@"Username", "Preferences -> accessibility");
+    self.fRPCPasswordField.cell.accessibilityLabel = NSLocalizedString(@"Password", "Preferences -> accessibility");
+    self.fRPCAddRemoveControl.cell.accessibilityLabel = NSLocalizedString(@"Allowed IP addresses", "Preferences -> accessibility");
+    self.fRPCWhitelistTable.accessibilityLabel = NSLocalizedString(@"Allowed IP addresses", "Preferences -> accessibility");
+    self.fPortStatusImage.cell.accessibilityElement = NO;
+    self.fSpeedLimitImageView.cell.accessibilityElement = NO;
+    self.fPortStatusProgress.accessibilityLabel = NSLocalizedString(@"Checking port", "Preferences -> accessibility");
+}
+
 - (void)awakeFromNib
 {
     [super awakeFromNib];
+    [self setupAccessibility];
+
     self.fHasLoaded = YES;
 
     self.window.restorationClass = [self class];
@@ -308,7 +350,7 @@ static NSString* const kWebUIURLFormat = @"http://localhost:%ld/";
     if ([ident isEqualToString:ToolbarTabGeneral])
     {
         item.label = NSLocalizedString(@"General", "Preferences -> toolbar item title");
-        item.image = [NSImage imageWithSystemSymbolName:@"gearshape" accessibilityDescription:nil];
+        item.image = [NSImage imageWithSystemSymbolName:@"gearshape" accessibilityDescription:item.label];
         item.target = self;
         item.action = @selector(setPrefView:);
         item.autovalidates = NO;
@@ -316,7 +358,7 @@ static NSString* const kWebUIURLFormat = @"http://localhost:%ld/";
     else if ([ident isEqualToString:ToolbarTabTransfers])
     {
         item.label = NSLocalizedString(@"Transfers", "Preferences -> toolbar item title");
-        item.image = [NSImage imageWithSystemSymbolName:@"arrow.up.arrow.down" accessibilityDescription:nil];
+        item.image = [NSImage imageWithSystemSymbolName:@"arrow.up.arrow.down" accessibilityDescription:item.label];
         item.target = self;
         item.action = @selector(setPrefView:);
         item.autovalidates = NO;
@@ -324,7 +366,7 @@ static NSString* const kWebUIURLFormat = @"http://localhost:%ld/";
     else if ([ident isEqualToString:ToolbarTabGroups])
     {
         item.label = NSLocalizedString(@"Groups", "Preferences -> toolbar item title");
-        item.image = [NSImage imageWithSystemSymbolName:@"pin" accessibilityDescription:nil];
+        item.image = [NSImage imageWithSystemSymbolName:@"pin" accessibilityDescription:item.label];
         item.target = self;
         item.action = @selector(setPrefView:);
         item.autovalidates = NO;
@@ -332,7 +374,7 @@ static NSString* const kWebUIURLFormat = @"http://localhost:%ld/";
     else if ([ident isEqualToString:ToolbarTabBandwidth])
     {
         item.label = NSLocalizedString(@"Bandwidth", "Preferences -> toolbar item title");
-        item.image = [NSImage imageWithSystemSymbolName:@"speedometer" accessibilityDescription:nil];
+        item.image = [NSImage imageWithSystemSymbolName:@"speedometer" accessibilityDescription:item.label];
         item.target = self;
         item.action = @selector(setPrefView:);
         item.autovalidates = NO;
@@ -340,7 +382,7 @@ static NSString* const kWebUIURLFormat = @"http://localhost:%ld/";
     else if ([ident isEqualToString:ToolbarTabPeers])
     {
         item.label = NSLocalizedString(@"Peers", "Preferences -> toolbar item title");
-        item.image = [NSImage imageWithSystemSymbolName:@"person.2" accessibilityDescription:nil];
+        item.image = [NSImage imageWithSystemSymbolName:@"person.2" accessibilityDescription:item.label];
         item.target = self;
         item.action = @selector(setPrefView:);
         item.autovalidates = NO;
@@ -348,7 +390,7 @@ static NSString* const kWebUIURLFormat = @"http://localhost:%ld/";
     else if ([ident isEqualToString:ToolbarTabNetwork])
     {
         item.label = NSLocalizedString(@"Network", "Preferences -> toolbar item title");
-        item.image = [NSImage imageWithSystemSymbolName:@"network" accessibilityDescription:nil];
+        item.image = [NSImage imageWithSystemSymbolName:@"network" accessibilityDescription:item.label];
         item.target = self;
         item.action = @selector(setPrefView:);
         item.autovalidates = NO;
@@ -356,7 +398,7 @@ static NSString* const kWebUIURLFormat = @"http://localhost:%ld/";
     else if ([ident isEqualToString:ToolbarTabRemote])
     {
         item.label = NSLocalizedString(@"Remote", "Preferences -> toolbar item title");
-        item.image = [NSImage imageWithSystemSymbolName:@"antenna.radiowaves.left.and.right" accessibilityDescription:nil];
+        item.image = [NSImage imageWithSystemSymbolName:@"antenna.radiowaves.left.and.right" accessibilityDescription:item.label];
         item.target = self;
         item.action = @selector(setPrefView:);
         item.autovalidates = NO;

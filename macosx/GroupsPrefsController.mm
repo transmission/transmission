@@ -40,6 +40,12 @@ typedef NS_ENUM(NSInteger, SegmentTag) {
 - (void)awakeFromNib
 {
     [super awakeFromNib];
+    self.fTableView.accessibilityLabel = NSLocalizedString(@"Groups", "GroupsPrefsController -> accessibility");
+    self.fSelectedColorView.accessibilityLabel = NSLocalizedString(@"Group color", "GroupsPrefsController -> accessibility");
+    self.fSelectedColorNameField.cell.accessibilityLabel = NSLocalizedString(@"Group name", "GroupsPrefsController -> accessibility");
+    self.fCustomLocationPopUp.cell.accessibilityLabel = NSLocalizedString(@"Group download location", "GroupsPrefsController -> accessibility");
+    self.fAddRemoveControl.cell.accessibilityLabel = NSLocalizedString(@"Groups", "GroupsPrefsController -> accessibility");
+
     [self.fTableView registerForDraggedTypes:@[ kGroupTableViewDataType ]];
 
     [self.fSelectedColorView addObserver:self forKeyPath:@"color" options:0 context:NULL];
@@ -65,7 +71,9 @@ typedef NS_ENUM(NSInteger, SegmentTag) {
     NSString* identifier = tableColumn.identifier;
     if ([identifier isEqualToString:@"Color"])
     {
-        return [groupsController imageForIndex:groupsIndex];
+        NSImage* icon = [[groupsController imageForIndex:groupsIndex] copy];
+        icon.accessibilityDescription = [groupsController colorForIndex:groupsIndex].accessibilityName;
+        return icon;
     }
     else
     {

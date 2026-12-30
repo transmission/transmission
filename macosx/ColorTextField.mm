@@ -3,6 +3,7 @@
 // License text can be found in the licenses/ folder.
 
 #import "ColorTextField.h"
+#import "Utils.h"
 
 @implementation ColorTextField
 
@@ -17,7 +18,7 @@
 {
     super.enabled = flag;
 
-    NSColor* color = flag ? NSColor.controlTextColor : NSColor.disabledControlTextColor;
+    NSColor* color = flag ? NSColor.controlTextColor : secondaryLabelColorForSmallText();
     self.textColor = color;
 }
 
