@@ -49,17 +49,25 @@ public:
 
     constexpr void process(uint8_t const* const src, size_t n_bytes, uint8_t* const tgt)
     {
-        for (size_t i = 0; i != n_bytes; ++i)
+        // Keep the indices local so that possible aliasing through `tgt`
+        // doesn't force the compiler to reload them on each iteration.
+        auto i = i_;
+        auto j = j_;
+
+        for (size_t n = 0; n != n_bytes; ++n)
         {
-            tgt[i] = src[i] ^ arc4_next();
+            tgt[n] = src[n] ^ arc4_next(i, j);
         }
+
+        i_ = i;
+        j_ = j;
     }
 
     constexpr void discard(size_t length)
     {
         while (length-- > 0)
         {
-            arc4_next();
+            arc4_next(i_, j_);
         }
     }
 
@@ -71,14 +79,17 @@ private:
         s_[j] = tmp;
     }
 
-    constexpr uint8_t arc4_next()
+    constexpr uint8_t arc4_next(uint8_t& i, uint8_t& j)
     {
-        i_ += 1;
-        j_ += s_[i_];
+        i += 1;
+        auto const a = s_[i];
+        j += a;
+        auto const b = s_[j];
 
-        arc4_swap(i_, j_);
+        s_[i] = b;
+        s_[j] = a;
 
-        return s_[static_cast<uint8_t>(s_[i_] + s_[j_])];
+        return s_[static_cast<uint8_t>(a + b)];
     }
 
     std::array<uint8_t, 256> s_ = {};
