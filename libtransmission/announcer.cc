@@ -1799,6 +1799,7 @@ void tr_announcer_impl::resetTorrent(tr_torrent* tor)
 
                     new_tier.announce_events = old_tier->announce_events;
                     new_tier.announce_event_priority = old_tier->announce_event_priority;
+                    new_tier.announceAt = old_tier->announceAt;
 
                     auto const* const old_current = old_tier->currentTracker();
                     new_tier.current_tracker_index_ = old_current == nullptr ? std::nullopt :
@@ -1810,7 +1811,11 @@ void tr_announcer_impl::resetTorrent(tr_torrent* tor)
 
     // kickstart any tiers that didn't get started:
     // 1. ensure every tier has a current tracker
-    // 2. if we weren't already talking to the current tracker, then say hello
+    // 2. if a running torrent's tier has nothing scheduled -- a brand-new
+    //    tier, or one whose queue was empty when it was copied -- then
+    //    say hello now. Tiers with a copied queue keep their schedule.
+    //    (The tr_tier constructor already picks a current tracker, so
+    //    checking current_tracker_index_ alone never kickstarted these.)
     auto const is_running = tor->is_running();
     auto const now = tr_time();
     for (auto& tier : newer->tiers)
@@ -1818,11 +1823,11 @@ void tr_announcer_impl::resetTorrent(tr_torrent* tor)
         if (!tier.current_tracker_index_)
         {
             tier.useNextTracker();
+        }
 
-            if (is_running)
-            {
-                tier_announce_event_push(&tier, TR_ANNOUNCE_EVENT_STARTED, now);
-            }
+        if (is_running && tier.current_tracker_index_ && (std::empty(tier.announce_events) || tier.announceAt == 0))
+        {
+            tier_announce_event_push(&tier, TR_ANNOUNCE_EVENT_STARTED, now);
         }
     }
 
