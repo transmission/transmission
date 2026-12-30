@@ -28,13 +28,15 @@
     return self;
 }
 
-- (void)updateBadgeWithDownload:(CGFloat)downloadRate upload:(CGFloat)uploadRate
+- (void)updateBadgeWithDownload:(CGFloat)downloadRate upload:(CGFloat)uploadRate downloading:(BOOL)downloading
 {
-    CGFloat const displayDlRate = [NSUserDefaults.standardUserDefaults boolForKey:@"BadgeDownloadRate"] ? downloadRate : 0.0;
+    BOOL const badgeDownload = [NSUserDefaults.standardUserDefaults boolForKey:@"BadgeDownloadRate"];
+    CGFloat const displayDlRate = badgeDownload ? downloadRate : 0.0;
     CGFloat const displayUlRate = [NSUserDefaults.standardUserDefaults boolForKey:@"BadgeUploadRate"] ? uploadRate : 0.0;
 
     //only update if the badged values change
-    if ([(BadgeView*)NSApp.dockTile.contentView setRatesWithDownload:displayDlRate upload:displayUlRate])
+    if ([(BadgeView*)NSApp.dockTile.contentView setRatesWithDownload:displayDlRate upload:displayUlRate
+                                                         downloading:badgeDownload && downloading])
     {
         [NSApp.dockTile display];
     }

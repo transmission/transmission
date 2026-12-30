@@ -8,7 +8,8 @@
 
 @interface Badger : NSObject
 
-- (void)updateBadgeWithDownload:(CGFloat)downloadRate upload:(CGFloat)uploadRate;
+/// While `downloading`, the download rate is badged even when it is zero.
+- (void)updateBadgeWithDownload:(CGFloat)downloadRate upload:(CGFloat)uploadRate downloading:(BOOL)downloading;
 - (void)addCompletedTorrent:(Torrent*)torrent;
 - (void)removeTorrent:(Torrent*)torrent;
 - (void)clearCompleted;

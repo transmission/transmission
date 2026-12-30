@@ -941,6 +941,11 @@ static tr_torrent_rename_done_func makeRenameDoneCallback(NSDictionary* contextI
         _fStat.activity == TR_STATUS_CHECK;
 }
 
+- (BOOL)isDownloading
+{
+    return _fStat.activity == TR_STATUS_DOWNLOAD;
+}
+
 - (BOOL)isSeeding
 {
     return _fStat.activity == TR_STATUS_SEED;

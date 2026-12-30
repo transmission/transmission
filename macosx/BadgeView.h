@@ -6,6 +6,6 @@
 
 @interface BadgeView : NSView
 
-- (BOOL)setRatesWithDownload:(CGFloat)downloadRate upload:(CGFloat)uploadRate;
+- (BOOL)setRatesWithDownload:(CGFloat)downloadRate upload:(CGFloat)uploadRate downloading:(BOOL)downloading;
 
 @end
