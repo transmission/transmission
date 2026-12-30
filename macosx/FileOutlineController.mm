@@ -42,6 +42,7 @@ typedef NS_ENUM(NSUInteger, FilePriorityMenuTag) { //
 {
     [super awakeFromNib];
     self.fFileList = [[NSMutableArray alloc] init];
+    self.fOutline.accessibilityLabel = NSLocalizedString(@"Files", "Inspector -> tab");
 
     //set table header tool tips
     [self.fOutline tableColumnWithIdentifier:@"Check"].headerToolTip = NSLocalizedString(@"Download", "file table -> header tool tip");

@@ -12,6 +12,7 @@
                 <outlet property="fLocationField" destination="12" id="25"/>
                 <outlet property="fLocationImageView" destination="11" id="28"/>
                 <outlet property="fNameField" destination="5" id="23"/>
+                <outlet property="fMagnetImageView" destination="3" id="ewV-Gq-PjS"/>
                 <outlet property="fPriorityPopUp" destination="85" id="99"/>
                 <outlet property="fStartCheck" destination="17" id="26"/>
                 <outlet property="window" destination="1" id="29"/>

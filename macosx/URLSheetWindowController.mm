@@ -26,6 +26,8 @@
 {
     [super awakeFromNib];
     self.fLabelField.stringValue = NSLocalizedString(@"Internet address of torrent file:", "URL sheet label");
+    self.fTextField.cell.accessibilityLabel = self.fLabelField.stringValue;
+    self.fLabelField.cell.accessibilityElement = NO;
     self.fOpenButton.title = NSLocalizedString(@"Open", "URL sheet button");
     self.fCancelButton.title = NSLocalizedString(@"Cancel", "URL sheet button");
 

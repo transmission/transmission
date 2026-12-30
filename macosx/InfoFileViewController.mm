@@ -37,6 +37,10 @@
 - (void)awakeFromNib
 {
     [super awakeFromNib];
+    self.fFileFilterField.cell.accessibilityLabel = NSLocalizedString(@"Filter files", "InfoFileViewController -> accessibility");
+    self.fCheckAllButton.cell.accessibilityLabel = NSLocalizedString(@"Download all files", "InfoFileViewController -> accessibility");
+    self.fUncheckAllButton.cell.accessibilityLabel = NSLocalizedString(@"Skip all files", "InfoFileViewController -> accessibility");
+
     CGFloat const height = [NSUserDefaults.standardUserDefaults floatForKey:@"InspectorContentHeightFiles"];
     if (height != 0.0)
     {

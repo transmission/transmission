@@ -5,6 +5,7 @@
 #import "FileCheckCellView.h"
 #import "FileListNode.h"
 #import "Torrent.h"
+#import "Utils.h"
 
 @interface FileCheckCellView ()
 @property(nonatomic, weak) NSButton* checkButton;
@@ -36,6 +37,12 @@
     return self;
 }
 
+- (void)prepareForReuse
+{
+    [super prepareForReuse];
+    self.node = nil;
+}
+
 - (void)setNode:(FileListNode*)node
 {
     _node = node;
@@ -46,6 +53,10 @@
 {
     if (!self.node)
     {
+        self.checkButton.cell.accessibilityLabel = nil;
+        self.checkButton.cell.accessibilityHelp = nil;
+        self.checkButton.toolTip = nil;
+        self.checkButton.enabled = NO;
         return;
     }
 
@@ -53,6 +64,9 @@
     Torrent* torrent = node.torrent;
 
     // Update checkbox state
+    self.checkButton.cell.accessibilityLabel = [NSString
+        localizedStringWithFormat:NSLocalizedString(@"Download %@", "Files -> download checkbox, file or folder name"), node.name];
+    self.checkButton.cell.accessibilityHelp = node.path.length > 0 ? node.path : nil;
     self.checkButton.state = [torrent checkForFiles:node.indexes];
     self.checkButton.enabled = [torrent canChangeDownloadCheckForFiles:node.indexes];
 
@@ -93,8 +107,14 @@
     FileListNode* node = self.node;
     Torrent* torrent = node.torrent;
 
+    if (!isCurrentOutlineItem(self, node) || ![torrent canChangeDownloadCheckForFiles:node.indexes])
+    {
+        [self updateDisplay];
+        return;
+    }
+
     NSIndexSet* indexSet;
-    if (NSEvent.modifierFlags & NSEventModifierFlagOption)
+    if (isAlternateClick(NSApp.currentEvent))
     {
         indexSet = [NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, torrent.fileCount)];
     }
@@ -105,6 +125,7 @@
 
     [torrent setFileCheckState:sender.state != NSControlStateValueOff ? NSControlStateValueOn : NSControlStateValueOff
                     forIndexes:indexSet];
+    [self updateDisplay];
 
     // Notify that we need to refresh
     [NSNotificationCenter.defaultCenter postNotificationName:@"UpdateUI" object:nil];

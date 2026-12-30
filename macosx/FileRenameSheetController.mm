@@ -73,6 +73,7 @@ typedef void (^CompletionBlock)(BOOL);
     self.originalName = self.node.name ?: self.torrent.name;
     NSString* label = [NSString stringWithFormat:NSLocalizedString(@"Rename the file \"%@\":", "rename sheet label"), self.originalName];
     self.labelField.stringValue = label;
+    self.inputField.cell.accessibilityLabel = NSLocalizedString(@"New name", "Rename sheet -> accessibility");
 
     self.inputField.stringValue = self.originalName;
     self.renameButton.enabled = NO;

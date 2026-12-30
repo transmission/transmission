@@ -28,6 +28,7 @@ typedef NS_ENUM(NSUInteger, TrackerSegmentTag) {
 
 @property(nonatomic) IBOutlet NSImageView* fIconView;
 @property(nonatomic) IBOutlet NSTextField* fNameField;
+@property(nonatomic) IBOutlet NSImageView* fLocationImageView;
 @property(nonatomic) IBOutlet NSTextField* fStatusField;
 @property(nonatomic) IBOutlet NSTextField* fPiecesField;
 @property(nonatomic) IBOutlet NSTextField* fLocationField;
@@ -159,6 +160,18 @@ static NSMutableSet* creatorWindowControllerSet;
 - (void)awakeFromNib
 {
     [super awakeFromNib];
+    self.fTrackerAddRemoveControl.cell.accessibilityLabel = NSLocalizedString(@"Trackers", "Inspector -> tab");
+
+    self.fLocationImageView.cell.accessibilityElement = NO;
+
+    self.fTrackerTable.accessibilityLabel = NSLocalizedString(@"Trackers", "CreatorWindowController -> accessibility");
+    self.fSource.cell.accessibilityLabel = NSLocalizedString(@"Source", "CreatorWindowController -> accessibility");
+    self.fCommentView.accessibilityLabel = NSLocalizedString(@"Comment", "CreatorWindowController -> accessibility");
+    self.fPieceSizeStepper.cell.accessibilityLabel = NSLocalizedString(@"Piece size", "CreatorWindowController -> accessibility");
+    self.fProgressIndicator.accessibilityLabel = NSLocalizedString(@"Creating torrent file", "CreatorWindowController -> accessibility");
+    self.fLocationField.cell.accessibilityLabel = NSLocalizedString(@"Save location", "CreatorWindowController -> accessibility");
+    self.fIconView.cell.accessibilityElement = NO;
+
     self.window.restorationClass = [self class];
 
     NSString* name = self.fPath.lastPathComponent;
@@ -189,8 +202,8 @@ static NSMutableSet* creatorWindowControllerSet;
     }
     self.fStatusField.stringValue = status_string;
 
-    [self updatePiecesField];
     self.fPieceSizeStepper.intValue = static_cast<int>(log2(self.fBuilder->piece_size()));
+    [self updatePiecesField];
 
     self.fLocation = [[self.fDefaults URLForKey:@"CreatorLocationURL"]
         URLByAppendingPathComponent:[name stringByAppendingPathExtension:@"torrent"]];
@@ -518,17 +531,17 @@ static NSMutableSet* creatorWindowControllerSet;
 {
     auto const piece_size = self.fBuilder->piece_size();
     auto const piece_count = self.fBuilder->piece_count();
+    NSString* sizeString = [NSString stringForFileSize:piece_size];
+    self.fPieceSizeStepper.cell.accessibilityValueDescription = sizeString;
 
     if (piece_count == 1U)
     {
-        self.fPiecesField.stringValue = [NSString stringWithFormat:NSLocalizedString(@"1 piece, %@", "Create torrent -> info"),
-                                                                   [NSString stringForFileSize:piece_size]];
+        self.fPiecesField.stringValue = [NSString stringWithFormat:NSLocalizedString(@"1 piece, %@", "Create torrent -> info"), sizeString];
     }
     else
     {
-        self.fPiecesField.stringValue = [NSString stringWithFormat:NSLocalizedString(@"%u pieces, %@ each", "Create torrent -> info"),
-                                                                   piece_count,
-                                                                   [NSString stringForFileSize:piece_size]];
+        self.fPiecesField.stringValue = [NSString
+            stringWithFormat:NSLocalizedString(@"%u pieces, %@ each", "Create torrent -> info"), piece_count, sizeString];
     }
 }
 

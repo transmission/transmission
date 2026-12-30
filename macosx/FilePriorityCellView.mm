@@ -6,6 +6,7 @@
 #import "FileListNode.h"
 #import "NSImageAdditions.h"
 #import "Torrent.h"
+#import "Utils.h"
 
 static CGFloat const kImageOverlap = 1.0;
 
@@ -38,9 +39,18 @@ static CGFloat const kImageOverlap = 1.0;
             [segmentedControl setWidth:9.0f forSegment:i];
         }
 
-        [segmentedControl setImage:[NSImage imageNamed:@"PriorityControlLow"] forSegment:0];
-        [segmentedControl setImage:[NSImage imageNamed:@"PriorityControlNormal"] forSegment:1];
-        [segmentedControl setImage:[NSImage imageNamed:@"PriorityControlHigh"] forSegment:2];
+        NSArray* images = @[ @"PriorityControlLow", @"PriorityControlNormal", @"PriorityControlHigh" ];
+        NSArray* labels = @[
+            NSLocalizedString(@"Low Priority", "files tab -> tooltip"),
+            NSLocalizedString(@"Normal Priority", "files tab -> tooltip"),
+            NSLocalizedString(@"High Priority", "files tab -> tooltip"),
+        ];
+        for (NSInteger i = 0; i < segmentedControl.segmentCount; ++i)
+        {
+            NSImage* image = [[NSImage imageNamed:images[i]] copy];
+            image.accessibilityDescription = labels[i];
+            [segmentedControl setImage:image forSegment:i];
+        }
 
         segmentedControl.target = self;
         segmentedControl.action = @selector(segmentedControlClicked:);
@@ -54,6 +64,9 @@ static CGFloat const kImageOverlap = 1.0;
         iconsContainerView.translatesAutoresizingMaskIntoConstraints = NO;
         [self addSubview:iconsContainerView];
         _iconsContainerView = iconsContainerView;
+        iconsContainerView.accessibilityElement = YES;
+        iconsContainerView.accessibilityRole = NSAccessibilityStaticTextRole;
+        iconsContainerView.accessibilityChildren = @[];
 
         // Setup constraints
         [NSLayoutConstraint activateConstraints:@[
@@ -115,10 +128,19 @@ static CGFloat const kImageOverlap = 1.0;
     ]];
 }
 
+- (void)prepareForReuse
+{
+    [super prepareForReuse];
+    self.node = nil;
+}
+
 - (void)setNode:(FileListNode*)node
 {
+    if (_node != node)
+    {
+        self.iconsContainerView.accessibilityCustomActions = nil;
+    }
     _node = node;
-
     [self updateDisplay];
 }
 
@@ -133,6 +155,9 @@ static CGFloat const kImageOverlap = 1.0;
 {
     if (!self.node)
     {
+        self.segmentedControl.hidden = YES;
+        self.iconsContainerView.hidden = YES;
+        self.iconsContainerView.accessibilityCustomActions = nil;
         return;
     }
 
@@ -162,6 +187,39 @@ static CGFloat const kImageOverlap = 1.0;
 
     // Update tooltip
     [self updateTooltip:priorities];
+    NSString* label = [NSString
+        localizedStringWithFormat:NSLocalizedString(@"Priority for %@", "Files -> priority, file or folder name"), node.name];
+    self.segmentedControl.cell.accessibilityLabel = label;
+    self.iconsContainerView.accessibilityLabel = label;
+    self.iconsContainerView.accessibilityHelp = node.path.length > 0 ? node.path : nil;
+    self.segmentedControl.cell.accessibilityHelp = self.iconsContainerView.accessibilityHelp;
+    self.iconsContainerView.accessibilityEnabled = count > 0;
+    self.iconsContainerView.accessibilityValue = self.toolTip;
+    if (count == 0 || self.hovered)
+    {
+        self.iconsContainerView.accessibilityCustomActions = nil;
+    }
+    else if (!self.iconsContainerView.accessibilityCustomActions.count)
+    {
+        // Expose the same choices without requiring a pointer to reveal the segmented control.
+        __weak FilePriorityCellView* weakSelf = self;
+        __weak FileListNode* weakNode = node;
+        NSMutableArray* actions = [NSMutableArray array];
+        for (NSInteger i = 0; i < self.segmentedControl.segmentCount; ++i)
+        {
+            NSString* name = [self.segmentedControl imageForSegment:i].accessibilityDescription;
+            [actions addObject:[[NSAccessibilityCustomAction alloc] initWithName:name handler:^BOOL {
+                         FilePriorityCellView* cell = weakSelf;
+                         FileListNode* file = weakNode;
+                         if (!file || cell.node != file || cell.iconsContainerView.hidden)
+                         {
+                             return NO;
+                         }
+                         return [cell setPriorityForSegment:i];
+                     }]];
+        }
+        self.iconsContainerView.accessibilityCustomActions = actions;
+    }
 }
 
 - (void)updatePriorityIcons:(NSSet*)priorities
@@ -189,6 +247,11 @@ static CGFloat const kImageOverlap = 1.0;
         return;
     }
 
+    [self setPriorityForSegment:segment];
+}
+
+- (BOOL)setPriorityForSegment:(NSInteger)segment
+{
     tr_priority_t priority;
     switch (segment)
     {
@@ -203,22 +266,33 @@ static CGFloat const kImageOverlap = 1.0;
         break;
     default:
         NSAssert1(NO, @"Unknown segment: %ld", segment);
-        return;
+        return NO;
     }
 
     FileListNode* node = self.node;
     Torrent* torrent = node.torrent;
-    [torrent setFilePriority:priority forIndexes:node.indexes];
+    if (!isCurrentOutlineItem(self, node) || [torrent filePrioritiesForIndexes:node.indexes].count == 0)
+    {
+        return NO;
+    }
 
-    // Notify that we need to refresh
+    NSString* oldValue = self.toolTip;
+    [torrent setFilePriority:priority forIndexes:node.indexes];
+    [self updateDisplay];
+    if (!self.iconsContainerView.hidden && ![oldValue isEqualToString:self.toolTip])
+    {
+        NSAccessibilityPostNotification(self.iconsContainerView, NSAccessibilityValueChangedNotification);
+    }
     [NSNotificationCenter.defaultCenter postNotificationName:@"UpdateUI" object:nil];
+    return YES;
 }
 
 - (void)setBackgroundStyle:(NSBackgroundStyle)backgroundStyle
 {
     [super setBackgroundStyle:backgroundStyle];
 
-    NSColor* priorityColor = backgroundStyle == NSBackgroundStyleEmphasized ? NSColor.whiteColor : NSColor.darkGrayColor;
+    NSColor* priorityColor = backgroundStyle == NSBackgroundStyleEmphasized ? NSColor.alternateSelectedControlTextColor :
+                                                                              NSColor.labelColor;
     self.lowPriorityView.contentTintColor = priorityColor;
     self.mediumPriorityView.contentTintColor = priorityColor;
     self.highPriorityView.contentTintColor = priorityColor;
