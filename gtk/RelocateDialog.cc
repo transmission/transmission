@@ -205,8 +205,29 @@ RelocateDialog::Impl::Impl(
     dialog_.set_default_response(TR_GTK_RESPONSE_TYPE(CANCEL));
     dialog_.signal_response().connect(sigc::mem_fun(*this, &Impl::onResponse));
 
+    // Start from the torrents' current location when they all share one
+    auto current_location = std::string{};
+    for (auto const* const tor : core_->find_torrents(torrent_ids_))
+    {
+        auto const location = tr_torrentGetDownloadDir(tor);
+        if (current_location.empty())
+        {
+            current_location = location;
+        }
+        else if (current_location != location)
+        {
+            current_location.clear();
+            break;
+        }
+    }
+
     auto recent_dirs = gtr_get_recent_dirs("relocate");
-    if (recent_dirs.empty())
+    if (!current_location.empty())
+    {
+        chooser_->set_filename(current_location);
+        chooser_->set_shortcut_folders(recent_dirs);
+    }
+    else if (recent_dirs.empty())
     {
         /* default to download dir */
         chooser_->set_filename(gtr_pref_string_get(TR_KEY_download_dir));
