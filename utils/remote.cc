@@ -2696,6 +2696,15 @@ int process_args(char const* rpcurl, int argc, char const* const* argv, RemoteCo
             case TR_OPT_UNK:
                 if (auto* tadd_map = tadd.get_if<tr_variant::Map>(); tadd_map != nullptr)
                 {
+                    // Each torrent after -a gets its own request, same as repeating -a
+                    if (auto const* const pending = tadd_map->find_if<tr_variant::Map>(TR_KEY_params);
+                        pending != nullptr && (pending->contains(TR_KEY_metainfo) || pending->contains(TR_KEY_filename)))
+                    {
+                        status |= flush(rpcurl, &tadd, config);
+                        ensure_tadd(tadd);
+                        tadd_map = tadd.get_if<tr_variant::Map>();
+                    }
+
                     auto* const params = tadd_map->find_if<tr_variant::Map>(TR_KEY_params);
                     TR_ASSERT(params != nullptr);
                     if (params != nullptr)
