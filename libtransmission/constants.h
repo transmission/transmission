@@ -23,6 +23,8 @@ inline auto constexpr TrDefaultRpcWhitelist = std::string_view{ "127.0.0.1,::1" 
 
 inline auto constexpr TrHttpServerRpcRelativePath = std::string_view{ "rpc" };
 inline auto constexpr TrHttpServerWebRelativePath = std::string_view{ "web/" };
+inline auto constexpr TrRpcRequestHeader = std::string_view{ "X-Transmission-Rpc-Request" };
+inline auto constexpr TrRpcRequestHeaderValue = std::string_view{ "1" };
 inline auto constexpr TrRpcSessionIdHeader = std::string_view{ "X-Transmission-Session-Id" };
 inline auto constexpr TrRpcVersionHeader = std::string_view{ "X-Transmission-Rpc-Version" };
 

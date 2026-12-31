@@ -99,8 +99,14 @@ The RPC server will normally return HTTP 200 regardless of whether the
 request succeeded. For JSON-RPC 2.0 notifications, HTTP 204 will be returned.
 
 #### 2.2.1 CSRF protection
-Most Transmission RPC servers require a `X-Transmission-Session-Id`
-header to be sent with requests, to prevent CSRF attacks.
+Starting with Transmission 5.0.0, send `X-Transmission-Rpc-Request: 1`
+with each RPC POST. Browsers require a CORS preflight to send this header
+across origins, and Transmission does not grant CORS access to its RPC
+endpoint. When a browser sends `Sec-Fetch-Site`, the server also checks
+that the value is `same-origin` or `none`.
+
+For older servers, use the `X-Transmission-Session-Id` exchange below.
+Transmission 5.0.0 and later also support this exchange for older clients.
 
 When your request has the wrong id -- such as when you send your first
 request, or when the server expires the CSRF token -- the

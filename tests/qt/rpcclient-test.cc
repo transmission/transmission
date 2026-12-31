@@ -93,9 +93,30 @@ private slots:
         QCOMPARE_NE(nam.last_request.rawHeader("Content-Type"), QByteArray{});
         QVERIFY(nam.last_request.rawHeader("Content-Type").contains("application/json"));
         QVERIFY(nam.last_request.rawHeader("User-Agent").startsWith("Transmission/"));
+        QCOMPARE_EQ(nam.last_request.rawHeader("X-Transmission-Rpc-Request"), QByteArray{ "1" });
 
         // verify that the request's payload looks right
         QVERIFY_is_session_get_request(initial_style, nam.last_body);
+    }
+
+    static void successful_post_sets_style_without_retry()
+    {
+        api_compat::set_default_style(Style::Tr4);
+        auto nam = FakeNetworkAccessManager{};
+        auto client = RpcClient{ nam };
+        auto const url = QUrl{ "http://example.invalid:9091/transmission/rpc" };
+        client.start(url);
+        client.exec(TR_KEY_session_get, nullptr);
+        QVERIFY_is_session_get_request(Style::Tr4, nam.last_body);
+
+        auto* reply = FakeReply::newPostReply(url, &nam);
+        reply->setHttpStatus(200);
+        reply->addRawHeader(TrRpcVersionHeader, TrRpcVersionSemver);
+        invoke_network_finished(client, reply);
+        QCOMPARE_EQ(nam.create_count, 1);
+
+        client.exec(TR_KEY_session_get, nullptr);
+        QVERIFY_is_session_get_request(Style::Tr5, nam.last_body);
     }
 
     static void exec_posts_tr5_after_409_sets_style_data()
