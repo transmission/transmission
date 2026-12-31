@@ -559,6 +559,16 @@ public:
         return bytes_used;
     }
 
+    static curl_socket_t open_ipv4_socket(void* /*data*/, curlsocktype /*purpose*/, curl_sockaddr* address)
+    {
+        // Also enforce the family for numeric hosts and redirects.
+        if (address->family == AF_INET6)
+        {
+            return CURL_SOCKET_BAD;
+        }
+        return socket(address->family, address->socktype, address->protocol);
+    }
+
     static int onSocketCreated(void* vtask, curl_socket_t fd, curlsocktype /*purpose*/)
     {
         auto const* const task = static_cast<Task const*>(vtask);
@@ -594,6 +604,10 @@ public:
         (void)curl_easy_setopt(e, CURLOPT_NOSIGNAL, 1L);
         (void)curl_easy_setopt(e, CURLOPT_PRIVATE, &task);
         (void)curl_easy_setopt(e, CURLOPT_IPRESOLVE, task.ipProtocol());
+        (void)curl_easy_setopt(
+            e,
+            CURLOPT_OPENSOCKETFUNCTION,
+            task.ipProtocol() == CURL_IPRESOLVE_V4 ? open_ipv4_socket : nullptr);
         (void)curl_easy_setopt(e, CURLOPT_SOCKOPTFUNCTION, onSocketCreated);
         (void)curl_easy_setopt(e, CURLOPT_SOCKOPTDATA, &task);
 

@@ -132,9 +132,10 @@ namespace global_source_ip_helpers
 } // namespace global_source_ip_helpers
 } // namespace
 
-tr_ip_cache::tr_ip_cache(Mediator& mediator_in)
+tr_ip_cache::tr_ip_cache(Mediator& mediator_in, bool ipv6_enabled)
     : mediator_{ mediator_in }
     , upkeep_timers_{ mediator_in.timer_maker().create(), mediator_in.timer_maker().create() }
+    , has_ip_protocol_{ true, ipv6_enabled }
 {
     static_assert(TR_AF_INET == 0);
     static_assert(TR_AF_INET6 == 1);
@@ -142,6 +143,10 @@ tr_ip_cache::tr_ip_cache(Mediator& mediator_in)
 
     for (std::size_t i = 0; i < NUM_TR_AF_INET_TYPES; ++i)
     {
+        if (!has_ip_protocol_[i])
+        {
+            continue;
+        }
         auto const type = static_cast<tr_address_type>(i);
         auto const cb = [this, type]()
         {
@@ -152,9 +157,9 @@ tr_ip_cache::tr_ip_cache(Mediator& mediator_in)
     }
 }
 
-std::shared_ptr<tr_ip_cache> tr_ip_cache::create(Mediator& mediator)
+std::shared_ptr<tr_ip_cache> tr_ip_cache::create(Mediator& mediator, bool ipv6_enabled)
 {
-    return std::shared_ptr<tr_ip_cache>{ new tr_ip_cache{ mediator } };
+    return std::shared_ptr<tr_ip_cache>{ new tr_ip_cache{ mediator, ipv6_enabled } };
 }
 
 tr_ip_cache::~tr_ip_cache()
@@ -206,7 +211,7 @@ tr_address tr_ip_cache::bind_addr(tr_address_type type) const noexcept
 
 bool tr_ip_cache::set_global_addr(tr_address const& addr_new) noexcept
 {
-    if (addr_new.is_global_unicast())
+    if (addr_new.is_global_unicast() && has_ip_protocol(addr_new.type))
     {
         auto const lock = std::scoped_lock{ global_addr_mutex_[addr_new.type] };
         if (auto& addr = global_addr_[addr_new.type]; addr != addr_new)
@@ -221,6 +226,10 @@ bool tr_ip_cache::set_global_addr(tr_address const& addr_new) noexcept
 
 void tr_ip_cache::update_addr(tr_address_type type) noexcept
 {
+    if (!has_ip_protocol(type))
+    {
+        return;
+    }
     update_source_addr(type);
     if (source_addr(type))
     {

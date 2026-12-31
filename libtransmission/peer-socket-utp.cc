@@ -51,7 +51,7 @@ void get_bufsize(tr_socket_t const fd, int const optname, int& ret)
     }
 }
 
-int default_udp_bufsize(int const optname)
+int default_udp_bufsize(int const optname, bool ipv6_enabled)
 {
     int ret = -1;
 
@@ -61,7 +61,7 @@ int default_udp_bufsize(int const optname)
         tr_net_close_socket(fd);
     }
 
-    if (auto const fd = socket(PF_INET6, SOCK_DGRAM, 0); is_valid_socket(fd))
+    if (auto const fd = ipv6_enabled ? socket(PF_INET6, SOCK_DGRAM, 0) : TR_BAD_SOCKET; is_valid_socket(fd))
     {
         get_bufsize(fd, optname, ret);
         tr_net_close_socket(fd);
@@ -311,15 +311,15 @@ std::shared_ptr<tr_peer_socket_utp> tr_peer_socket_utp::create(
     return {};
 }
 
-void tr_peer_socket_utp::init([[maybe_unused]] struct_utp_context* ctx)
+void tr_peer_socket_utp::init([[maybe_unused]] struct_utp_context* ctx, [[maybe_unused]] bool ipv6_enabled)
 {
 #ifdef WITH_UTP
     // Mimic OS UDP socket buffer
-    if (auto const rcvbuf = default_udp_bufsize(SO_RCVBUF); rcvbuf > 0)
+    if (auto const rcvbuf = default_udp_bufsize(SO_RCVBUF, ipv6_enabled); rcvbuf > 0)
     {
         utp_context_set_option(ctx, UTP_RCVBUF, rcvbuf);
     }
-    if (auto const sndbuf = default_udp_bufsize(SO_SNDBUF); sndbuf > 0)
+    if (auto const sndbuf = default_udp_bufsize(SO_SNDBUF, ipv6_enabled); sndbuf > 0)
     {
         utp_context_set_option(ctx, UTP_SNDBUF, sndbuf);
     }

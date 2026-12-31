@@ -296,11 +296,15 @@ void tr_tracker_http_announce(
      * a request that we don't know whether it will go through IPv6 or IPv4.
      */
     static auto const use_curl_workaround = curl_version_info(CURLVERSION_NOW)->version_num < 0x074D00 /* 7.77.0 */;
-    if (use_curl_workaround || session->useAnnounceIP())
+    if (use_curl_workaround || session->useAnnounceIP() || !session->allows_ipv6())
     {
         if (session->useAnnounceIP())
         {
-            options.url += format_ip_arg(session->announceIP());
+            auto const address = tr_address::from_string(session->announceIP());
+            if (session->allows_ipv6() || !address || address->is_ipv4())
+            {
+                options.url += format_ip_arg(session->announceIP());
+            }
         }
 
         d->requests_sent_count = 1;
