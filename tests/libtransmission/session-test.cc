@@ -325,7 +325,14 @@ TEST_F(SessionTest, canDisableIpv6AtStartup)
 
     settings_map->insert_or_assign(TR_KEY_ipv6_enabled, true);
     tr_sessionSet(session, settings);
+    EXPECT_FALSE(session->allows_ipv6());
     EXPECT_FALSE(session->has_ip_protocol(TR_AF_INET6));
+
+    // the new preference is kept for the next session
+    auto const saved = tr_sessionGetSettings(session);
+    auto const* const saved_map = saved.get_if<tr_variant::Map>();
+    ASSERT_NE(saved_map, nullptr);
+    EXPECT_EQ(saved_map->value_if<bool>(TR_KEY_ipv6_enabled), true);
 
     tr_sessionClose(session, 0.5);
 }

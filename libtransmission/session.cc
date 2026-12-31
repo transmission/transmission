@@ -797,8 +797,6 @@ void tr_session::setSettings(tr_session::Settings&& settings_in, bool force)
 {
     auto const lock = unique_lock();
 
-    // This setting is applied before the networking components are created.
-    settings_in.ipv6_enabled = allows_ipv6();
     std::swap(settings_, settings_in);
     auto const& new_settings = settings_;
     auto const& old_settings = settings_in;

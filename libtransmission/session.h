@@ -1248,6 +1248,9 @@ private:
     /// trivial type fields
 
     Settings settings_;
+
+    // The value in effect until shutdown. `settings_.ipv6_enabled` can differ:
+    // it is the saved preference, which applies the next time a session starts.
     bool const ipv6_enabled_;
 
     tr_session_queue_start_func queue_start_callback_ = nullptr;
