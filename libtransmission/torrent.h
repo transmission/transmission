@@ -1353,7 +1353,8 @@ private:
 
     [[nodiscard]] bool use_new_metainfo(tr_error* error);
     void schedule_v2_hash_download_completion();
-    void finish_v2_hash_download();
+    // `data_is_verified`: every piece on disk was just checked against both the v1 and v2 hashes
+    void finish_v2_hash_download(bool data_is_verified = false);
 
     void update_file_path(tr_file_index_t file, std::optional<bool> has_file) const;
 

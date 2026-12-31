@@ -350,7 +350,7 @@ void tr_torrent::schedule_v2_hash_download_completion()
     }
 }
 
-void tr_torrent::finish_v2_hash_download()
+void tr_torrent::finish_v2_hash_download(bool const data_is_verified)
 {
     if (!pending_v2_metainfo_ || pending_v2_metainfo_->metainfo.needs_v2_hashes())
     {
@@ -363,8 +363,11 @@ void tr_torrent::finish_v2_hash_download()
     {
         // Stop advertising while pieces previously checked with v1 alone are
         // verified against both formats. Preserve file settings and the torrent ID.
-        session->verify_remove(this);
-        auto const must_verify = !is_running() || !has_none();
+        auto const must_verify = !data_is_verified && (!is_running() || !has_none());
+        if (!data_is_verified)
+        {
+            session->verify_remove(this);
+        }
         set_dirty();
         if (must_verify && is_running())
         {
@@ -377,18 +380,18 @@ void tr_torrent::finish_v2_hash_download()
         if (!metainfo_.save_v2_piece_layers(torrent_file(), std::move(verified), &error))
         {
             tr_logAddWarnTor(this, std::string{ error.message() });
-            if (start_when_stable_)
+            if (!data_is_verified && start_when_stable_)
             {
                 start(false, {});
             }
             return;
         }
         pending_v2_metainfo_.reset();
+        set_dirty(); // the resume file still says that the v2 hashes are pending
         if (must_verify)
         {
             checked_pieces_.set_has_none();
             completion_.set_blocks(tr_bitfield{ block_count() });
-            set_dirty();
             tr_torrentVerify(this);
         }
         return;

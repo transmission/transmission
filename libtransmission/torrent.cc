@@ -1809,11 +1809,24 @@ void tr_torrent::VerifyMediator::on_verify_done(bool const aborted)
                     }
                     if (auto* const pending = tor->pending_v2_metainfo_.get(); pending != nullptr)
                     {
+                        auto n_learned = size_t{};
                         for (auto const& [first, hashes] : layers)
                         {
                             pending->metainfo.add_verified_v2_piece_layer(first, hashes);
+                            n_learned += std::size(hashes);
                         }
-                        tor->schedule_v2_hash_download_completion();
+
+                        // A layer is learned only from a file whose pieces all passed.
+                        // If this pass supplied every missing layer, then it has already
+                        // checked all of the data against both formats.
+                        if (!tor->is_running() && n_learned == tor->metainfo().missing_v2_hash_count())
+                        {
+                            tor->finish_v2_hash_download(true);
+                        }
+                        else
+                        {
+                            tor->schedule_v2_hash_download_completion();
+                        }
                     }
                 }
 

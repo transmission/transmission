@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include <algorithm>
+#include <cstddef> // size_t
 #include <cstdint> // uint32_t, uint64_t
 #include <ctime>
 #include <functional>
@@ -170,6 +172,10 @@ public:
     [[nodiscard]] bool needs_v2_hashes() const noexcept
     {
         return !missing_pieces_v2_.empty();
+    }
+    [[nodiscard]] size_t missing_v2_hash_count() const noexcept
+    {
+        return static_cast<size_t>(std::ranges::count(missing_pieces_v2_, true));
     }
     [[nodiscard]] bool has_v2_piece_hash(tr_piece_index_t piece) const noexcept
     {

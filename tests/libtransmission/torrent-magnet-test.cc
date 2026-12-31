@@ -4,6 +4,7 @@
 // License text can be found in the licenses/ folder.
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef> // size_t
 #include <cstdint> // int64_t
 #include <future>
@@ -215,6 +216,59 @@ TEST_F(TorrentMagnetTest, dualHashMagnetCanUseV1WhileFetchingLayers)
     ASSERT_TRUE(tor->has_metainfo());
     EXPECT_TRUE(tor->metainfo().is_hybrid());
     EXPECT_TRUE(tor->next_v2_hash_request());
+}
+
+TEST_F(TorrentMagnetTest, hybridLearnsV2LayersInOneVerification)
+{
+    static auto constexpr PieceSize = size_t{ 16384U };
+    auto const to_sv = [](auto const& digest)
+    {
+        return std::string_view{ reinterpret_cast<char const*>(std::data(digest)), std::size(digest) };
+    };
+
+    // a hybrid torrent for one two-piece file, without the optional piece layers
+    auto const payload = std::string(PieceSize, 'a') + std::string(PieceSize, 'b');
+    auto const piece0 = std::string_view{ payload }.substr(0U, PieceSize);
+    auto const piece1 = std::string_view{ payload }.substr(PieceSize);
+    auto const root = tr_sha256::digest(tr_sha256::digest(piece0), tr_sha256::digest(piece1));
+    auto const benc = fmt::format(
+        "d4:infod9:file treed4:filed0:d6:lengthi{0}e11:pieces root32:{1}eee"
+        "6:lengthi{0}e12:meta versioni2e4:name4:file12:piece lengthi{2}e6:pieces40:{3}{4}ee",
+        std::size(payload),
+        to_sv(root),
+        PieceSize,
+        to_sv(tr_sha1::digest(piece0)),
+        to_sv(tr_sha1::digest(piece1)));
+    createFileWithContents(tr_pathbuf{ tr_sessionGetDownloadDir(session_), "/file"sv }, payload);
+
+    auto* const ctor = tr_ctorNew(session_);
+    auto error = tr_error{};
+    ASSERT_TRUE(ctor->set_metainfo(benc, &error)) << error;
+    ctor->set_paused(TR_FORCE, true);
+    auto verified = std::promise<void>{};
+    ctor->set_verify_done_callback(
+        [this, &verified, n_verified = 0](tr_torrent* /*tor*/) mutable
+        {
+            if (++n_verified > 1)
+            {
+                return;
+            }
+
+            // Wait for work that was queued before this callback, such as another verification.
+            session_->queue_session_thread([&verified]() { verified.set_value(); });
+        });
+    auto* const tor = tr_torrentNew(ctor, nullptr);
+    ASSERT_NE(nullptr, tor);
+    ASSERT_EQ(std::future_status::ready, verified.get_future().wait_for(20s));
+
+    // a second verification would have cleared the progress and changed the activity
+    EXPECT_FALSE(tor->metainfo().needs_v2_hashes());
+    EXPECT_TRUE(tor->has_all());
+    EXPECT_EQ(TR_STATUS_STOPPED, tr_torrentStat(tor).activity);
+
+    auto stored = tr_torrent_metainfo{};
+    ASSERT_TRUE(stored.parse_torrent_file(tor->torrent_file(), nullptr, &error)) << error;
+    EXPECT_FALSE(stored.needs_v2_hashes());
 }
 
 TEST_F(TorrentMagnetTest, servesOriginalV2InfoBeforeAndAfterTrackerEdit)
