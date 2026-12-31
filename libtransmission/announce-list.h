@@ -7,6 +7,7 @@
 
 #include <compare>
 #include <cstddef> // size_t
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -111,7 +112,7 @@ public:
     bool parse(std::string_view text);
     [[nodiscard]] std::string to_string() const;
 
-    bool save(std::string_view torrent_file, tr_error* error = nullptr) const;
+    bool save(std::string_view torrent_file, tr_error* error = nullptr, uint64_t* info_dict_offset = nullptr) const;
 
     [[nodiscard]] static std::optional<std::string> announce_to_scrape(std::string_view announce);
 

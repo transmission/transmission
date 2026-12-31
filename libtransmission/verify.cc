@@ -10,11 +10,14 @@
 #include <cstdint> // uint64_t, uint32_t
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <ranges>
+#include <span>
 #include <thread>
 #include <utility> // for std::move()
 #include <vector>
 
+#include "libtransmission/bep52.h"
 #include "libtransmission/crypto-utils.h"
 #include "libtransmission/file.h"
 #include "libtransmission/types.h"
@@ -48,6 +51,15 @@ void tr_verify_worker::verify_torrent(
     auto last_slept_at = current_time_secs();
 
     auto const& metainfo = verify_mediator.metainfo();
+    auto hasher_v2 = std::optional<tr::bep52::PieceHasher>{};
+    if (metainfo.block_info().is_file_aligned())
+    {
+        hasher_v2.emplace();
+    }
+    auto const learn_v2_layers = metainfo.is_hybrid() && metainfo.needs_v2_hashes();
+    auto file_piece_hashes = std::vector<tr_sha256_digest_t>{};
+    auto file_read_ok = true;
+    auto piece_read_ok = true;
     while (!abort_flag && piece < metainfo.piece_count())
     {
         auto const file_length = metainfo.file_size(file_index);
@@ -67,14 +79,23 @@ void tr_verify_worker::verify_torrent(
         bytes_this_pass = std::min(bytes_this_pass, uint64_t(std::size(buffer)));
 
         /* read a bit */
-        if (fd != TR_BAD_SYS_FILE)
+        auto num_read = uint64_t{};
+        if (fd != TR_BAD_SYS_FILE && bytes_this_pass != 0U &&
+            tr_sys_file_read_at(fd, std::data(buffer), bytes_this_pass, file_pos, &num_read) && num_read > 0U)
         {
-            auto num_read = uint64_t{};
-            if (tr_sys_file_read_at(fd, std::data(buffer), bytes_this_pass, file_pos, &num_read) && num_read > 0U)
+            bytes_this_pass = num_read;
+            if (hasher_v2)
             {
-                bytes_this_pass = num_read;
+                hasher_v2->add(std::span{ buffer }.first(bytes_this_pass));
+            }
+            if (metainfo.has_v1_metadata())
+            {
                 sha.add(std::data(buffer), bytes_this_pass);
             }
+        }
+        else if (bytes_this_pass != 0U)
+        {
+            piece_read_ok = false;
         }
 
         /* move our offsets */
@@ -86,8 +107,42 @@ void tr_verify_worker::verify_torrent(
         /* if we're finishing a piece... */
         if (left_in_piece == 0U)
         {
-            auto const has_piece = sha.finish() == metainfo.piece_hash(piece);
+            tr::bep52::add_v1_padding(sha, metainfo.v1_padding(piece));
+            auto const v1_matches = !metainfo.has_v1_metadata() || sha.finish() == metainfo.piece_hash(piece);
+            auto const v2_hash = hasher_v2 ? hasher_v2->finish(metainfo.piece_hash_width_v2(piece)) : std::nullopt;
+            auto const has_v2_hash = metainfo.has_v2_piece_hash(piece);
+            auto const v2_matches = !has_v2_hash || v2_hash == metainfo.piece_hash_v2(piece);
+            auto const has_piece = piece_read_ok && v1_matches && v2_matches;
             verify_mediator.on_piece_checked(piece, has_piece);
+            if (piece_read_ok && metainfo.is_hybrid() && has_v2_hash && v1_matches != v2_matches)
+            {
+                verify_mediator.on_hybrid_hash_mismatch();
+                break;
+            }
+
+            if (learn_v2_layers && file_length > metainfo.piece_size())
+            {
+                file_read_ok = file_read_ok && has_piece && v2_hash.has_value();
+                if (file_read_ok)
+                {
+                    file_piece_hashes.push_back(*v2_hash);
+                }
+                if (left_in_file == 0U)
+                {
+                    if (file_read_ok)
+                    {
+                        auto const first = piece + 1U - static_cast<tr_piece_index_t>(file_piece_hashes.size());
+                        if (!metainfo.v2_piece_layer_matches(first, file_piece_hashes))
+                        {
+                            verify_mediator.on_hybrid_hash_mismatch();
+                            break;
+                        }
+                        verify_mediator.on_v2_piece_layer(first, std::move(file_piece_hashes));
+                    }
+                    file_piece_hashes.clear();
+                    file_read_ok = true;
+                }
+            }
 
             if (sleep_per_seconds_during_verify > std::chrono::milliseconds::zero())
             {
@@ -101,6 +156,7 @@ void tr_verify_worker::verify_torrent(
             }
 
             sha.clear();
+            piece_read_ok = true;
             ++piece;
             piece_pos = 0U;
         }

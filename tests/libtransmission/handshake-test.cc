@@ -154,6 +154,7 @@ public:
         .id = tr_torrent_id_t{ 100 },
         .is_done = true,
         .is_running = true,
+        .upgrade_hash = {},
     };
     tr_handshake::Mediator::TorrentInfo const UbuntuTorrent{
         .info_hash = *tr_sha1_from_string("2c6b6858d61da9543d4231a71db4b1c9264b0685"sv),
@@ -161,6 +162,7 @@ public:
         .id = tr_torrent_id_t{ 101 },
         .is_done = false,
         .is_running = true,
+        .upgrade_hash = {},
     };
 
     auto createIncomingIo(tr_session* session)
@@ -264,6 +266,38 @@ TEST_F(HandshakeTest, incomingPlaintext)
     EXPECT_EQ(TorrentWeAreSeeding.info_hash, io->torrent_hash());
 
     tr_net_close_socket(sock);
+}
+
+TEST_F(HandshakeTest, incomingHybridUpgrade)
+{
+    auto v1 = TorrentWeAreSeeding;
+    auto v2 = v1;
+    v2.info_hash = tr_sha1::digest("truncated v2 hash"sv);
+    v1.upgrade_hash = v2.info_hash;
+    auto mediator = MediatorMock{ session_ };
+    mediator.torrents.emplace(v1.info_hash, v1);
+    mediator.torrents.emplace(v2.info_hash, v2);
+
+    auto const peer_id = makeRandomPeerId();
+    for (auto const upgrade : { false, true })
+    {
+        auto [io, sock] = createIncomingIo(session_);
+        auto flags = ReservedBytesNoExtensions;
+        flags.back() = upgrade ? 0x10U : 0U;
+        sendToClient(sock, PlaintextProtocolName);
+        sendToClient(sock, flags);
+        sendToClient(sock, v1.info_hash);
+        sendToClient(sock, peer_id);
+
+        auto result = std::optional<tr_handshake::Result>{};
+        auto const handshake = startHandshake(result, &mediator, io);
+        waitFor([&result] { return result.has_value(); }, MaxWaitMsec);
+
+        ASSERT_TRUE(result.has_value());
+        EXPECT_TRUE(result->is_connected);
+        EXPECT_EQ(upgrade ? v2.info_hash : v1.info_hash, io->torrent_hash());
+        tr_net_close_socket(sock);
+    }
 }
 
 // The datastream is identical to HandshakeTest.incomingPlaintext,

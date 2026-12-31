@@ -213,26 +213,34 @@ uint64_t tr_completion::count_has_bytes_in_span(tr_byte_span_t span) const
     // the first block
     if (has_block(begin_block))
     {
-        uint64_t u = begin_block + 1;
-        u *= tr_block_info::BlockSize;
-        u -= begin_byte;
-        total += u;
+        total += block_info_->byte_span_for_block(begin_block).end - begin_byte;
     }
 
     // the middle blocks
     if (begin_block + 1 < final_block)
     {
-        uint64_t u = blocks_.count(begin_block + 1, final_block);
-        u *= tr_block_info::BlockSize;
-        total += u;
+        auto const full_size = uint64_t{ final_block - begin_block - 1U } * tr_block_info::BlockSize;
+        if (block_info_->is_file_aligned() &&
+            block_info_->block_loc(final_block).byte - block_info_->block_loc(begin_block + 1U).byte != full_size)
+        {
+            for (auto block = begin_block + 1; block < final_block; ++block)
+            {
+                if (has_block(block))
+                {
+                    total += block_info_->block_size(block);
+                }
+            }
+        }
+        else
+        {
+            total += uint64_t{ blocks_.count(begin_block + 1, final_block) } * tr_block_info::BlockSize;
+        }
     }
 
     // the last block
     if (has_block(final_block))
     {
-        uint64_t u = final_block;
-        u *= tr_block_info::BlockSize;
-        total += end_byte - u;
+        total += end_byte - block_info_->block_loc(final_block).byte;
     }
 
     return total;

@@ -56,6 +56,7 @@ struct tr_tracker_event
 
     // for Peers events
     std::vector<tr_pex> pex;
+    bool v2_swarm = false;
 
     // for Peers and Counts events
     std::optional<int64_t> leechers;
@@ -98,7 +99,7 @@ enum : uint8_t
     TR_ANN_CORRUPT
 };
 
-void tr_announcerAddBytes(tr_torrent* tor, int type, uint32_t n_bytes);
+void tr_announcerAddBytes(tr_torrent* tor, int type, uint32_t n_bytes, std::optional<bool> v2_swarm = {});
 
 time_t tr_announcerNextManualAnnounce(tr_torrent const* tor);
 

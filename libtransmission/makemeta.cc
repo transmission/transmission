@@ -4,6 +4,8 @@
 // License text can be found in the licenses/ folder.
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cerrno> // for ENOENT
 #include <cmath>
 #include <ctime> // time()
@@ -18,6 +20,8 @@
 #include <fmt/format.h>
 
 #include "libtransmission/block-info.h" // tr_block_info
+#include "libtransmission/bep52-piece-layers.h"
+#include "libtransmission/bep52.h"
 #include "libtransmission/crypto-utils.h"
 #include "libtransmission/error.h"
 #include "libtransmission/file.h"
@@ -133,20 +137,31 @@ tr_torrent_files findFiles(std::string_view const top, std::string_view const su
 
 } // namespace
 
-tr_metainfo_builder::tr_metainfo_builder(std::string_view single_file_or_parent_directory)
+tr_metainfo_builder::tr_metainfo_builder(std::string_view single_file_or_parent_directory, Format format)
     : top_{ single_file_or_parent_directory }
+    , format_{ format }
 {
     files_ = findFiles(tr_sys_path_dirname(top_), tr_sys_path_basename(top_));
-    block_info_ = tr_block_info{ files_.total_size(), default_piece_size(files_.total_size()) };
+    (void)set_piece_size(default_piece_size(files_.total_size()));
 }
 
-bool tr_metainfo_builder::set_piece_size(uint32_t piece_size) noexcept
+bool tr_metainfo_builder::set_piece_size(uint32_t piece_size)
 {
     if (!is_legal_piece_size(piece_size))
     {
         return false;
     }
 
+    if (format_ == Format::V2 && files_.total_size() != 0U)
+    {
+        auto sizes = std::vector<uint64_t>{};
+        sizes.reserve(file_count());
+        for (tr_file_index_t file = 0U; file < file_count(); ++file)
+        {
+            sizes.push_back(file_size(file));
+        }
+        return block_info_.init_file_aligned(sizes, piece_size);
+    }
     block_info_ = tr_block_info{ files_.total_size(), piece_size };
     return true;
 }
@@ -164,6 +179,11 @@ bool tr_metainfo_builder::blocking_make_checksums(tr_error* error)
         }
 
         return false;
+    }
+
+    if (format_ == Format::V2)
+    {
+        return make_v2_checksums(error);
     }
 
     auto hashes = std::vector<std::byte>(std::size(tr_sha1_digest_t{}) * piece_count());
@@ -263,9 +283,102 @@ bool tr_metainfo_builder::blocking_make_checksums(tr_error* error)
     return true;
 }
 
+bool tr_metainfo_builder::make_v2_checksums(tr_error* error)
+{
+    if (!block_info_.is_file_aligned())
+    {
+        if (error != nullptr)
+        {
+            error->set(EINVAL, "BitTorrent v2 file layout exceeds the supported size"sv);
+        }
+        return false;
+    }
+
+    auto files = std::vector<V2File>(file_count());
+    auto buf = std::array<std::byte, tr_block_info::BlockSize>{};
+    auto const parent = tr_sys_path_dirname(top_);
+    auto const leaves_per_piece = piece_size() / tr_block_info::BlockSize;
+    auto const piece_pad = tr::bep52::padding_hash(leaves_per_piece);
+    auto leaves = std::vector<tr_sha256_digest_t>{};
+    for (tr_file_index_t file = 0U; file < file_count() && !cancel_; ++file)
+    {
+        auto const size = file_size(file);
+        if (size == 0U)
+        {
+            continue;
+        }
+        auto const filename = tr_pathbuf{ parent, '/', path(file) };
+        auto const fd = tr_sys_file_open(filename, TR_SYS_FILE_READ | TR_SYS_FILE_SEQUENTIAL, 0, error);
+        if (fd == TR_BAD_SYS_FILE)
+        {
+            return false;
+        }
+
+        auto hashes = std::vector<tr_sha256_digest_t>{};
+        uint64_t offset = 0U;
+        bool ok = true;
+        while (offset < size && !cancel_)
+        {
+            auto const block_bytes = std::min<uint64_t>(size - offset, buf.size());
+            uint64_t read = 0U;
+            while (read < block_bytes && ok)
+            {
+                auto count = uint64_t{};
+                ok = tr_sys_file_read_at(fd, buf.data() + read, block_bytes - read, offset + read, &count, error);
+                if (ok && count == 0U)
+                {
+                    if (error != nullptr)
+                    {
+                        error->set(EIO, fmt::format("File became shorter while hashing '{}'", filename));
+                    }
+                    ok = false;
+                }
+                read += count;
+            }
+            if (!ok)
+            {
+                break;
+            }
+            offset += read;
+            leaves.push_back(tr_sha256::digest(std::span{ buf }.first(read)));
+            if (leaves.size() == leaves_per_piece || offset == size)
+            {
+                auto const width = size <= piece_size() ? std::bit_ceil(leaves.size()) : leaves_per_piece;
+                hashes.push_back(tr::bep52::root(leaves, width));
+                leaves.clear();
+                ++checksum_piece_;
+            }
+        }
+        tr_sys_file_close(fd);
+        if (!ok)
+        {
+            return false;
+        }
+        if (!cancel_)
+        {
+            files[file].root = tr::bep52::root(hashes, std::bit_ceil(hashes.size()), piece_pad);
+            if (hashes.size() > 1U)
+            {
+                files[file].piece_layer = std::move(hashes);
+            }
+        }
+    }
+
+    if (cancel_)
+    {
+        if (error != nullptr)
+        {
+            error->set_from_errno(ECANCELED);
+        }
+        return false;
+    }
+    files_v2_ = std::move(files);
+    return true;
+}
+
 std::string tr_metainfo_builder::benc(tr_error* error) const
 {
-    TR_ASSERT_MSG(!std::empty(piece_hashes_), "did you forget to call makeChecksums() first?");
+    TR_ASSERT_MSG(!std::empty(piece_hashes_) || !std::empty(files_v2_), "did you forget to call makeChecksums() first?");
 
     auto const anonymize = this->anonymize();
     auto const& comment = this->comment();
@@ -317,7 +430,52 @@ std::string tr_metainfo_builder::benc(tr_error* error) const
     // "There is also a key `length` or a key `files`, but not both or neither.
     // If length is present then the download represents a single file,
     // otherwise it represents a set of files which go in a directory structure."
-    if (file_count() == 1U && !tr_strv_contains(path(0), '/'))
+    if (format_ == Format::V2)
+    {
+        auto tree = tr_variant::Map{};
+        auto const properties_key = tr_quark_new(""sv);
+        for (tr_file_index_t i = 0U; i < file_count(); ++i)
+        {
+            auto relative = std::string_view{ path(i) };
+            if (tr_strv_contains(relative, '/'))
+            {
+                relative.remove_prefix(base.size() + 1U);
+            }
+
+            auto* branch = &tree;
+            for (auto component = std::string_view{}; tr_strv_sep(&relative, &component, '/');)
+            {
+                if (branch->find(properties_key) != branch->end())
+                {
+                    if (error != nullptr)
+                    {
+                        error->set(EINVAL, "Conflicting file paths in BitTorrent v2 file tree"sv);
+                    }
+                    return {};
+                }
+                auto& node = branch->try_emplace(tr_quark_new(component), tr_variant::Map{}).first;
+                branch = node.get_if<tr_variant::Map>();
+            }
+            auto properties = tr_variant::Map{ 2U };
+            properties.try_emplace(TR_KEY_length, file_size(i));
+            if (file_size(i) != 0U)
+            {
+                auto const& root = files_v2_[i].root;
+                properties.try_emplace(tr_quark_new("pieces root"sv), tr_variant::make_raw(root.data(), root.size()));
+            }
+            if (!branch->empty() || !branch->try_emplace(properties_key, std::move(properties)).second)
+            {
+                if (error != nullptr)
+                {
+                    error->set(EINVAL, "Conflicting file paths in BitTorrent v2 file tree"sv);
+                }
+                return {};
+            }
+        }
+        info_dict.try_emplace(tr_quark_new("file tree"sv), std::move(tree));
+        info_dict.try_emplace(tr_quark_new("meta version"sv), 2);
+    }
+    else if (file_count() == 1U && !tr_strv_contains(path(0), '/'))
     {
         info_dict.try_emplace(TR_KEY_length, file_size(0));
     }
@@ -358,7 +516,10 @@ std::string tr_metainfo_builder::benc(tr_error* error) const
     }
 
     info_dict.try_emplace(TR_KEY_piece_length, piece_size());
-    info_dict.try_emplace(TR_KEY_pieces, tr_variant::make_raw(std::data(piece_hashes_), std::size(piece_hashes_)));
+    if (format_ == Format::V1)
+    {
+        info_dict.try_emplace(TR_KEY_pieces, tr_variant::make_raw(std::data(piece_hashes_), std::size(piece_hashes_)));
+    }
 
     if (is_private_)
     {
@@ -371,12 +532,41 @@ std::string tr_metainfo_builder::benc(tr_error* error) const
     }
 
     top.try_emplace(TR_KEY_info, std::move(info_dict));
-    return tr_variant_serde::benc().to_string(tr_variant{ std::move(top) });
+    auto const serde = tr_variant_serde::benc();
+    if (format_ == Format::V1)
+    {
+        return serde.to_string(tr_variant{ std::move(top) });
+    }
+
+    // Keep binary roots out of the UTF-8 quark table. The only top-level key
+    // after 'piece layers' is 'url-list'.
+    auto const url_list = top.find(TR_KEY_url_list);
+    auto const encoded_urls = url_list != top.end() ? serde.to_string(url_list->second) : std::string{};
+    top.erase(TR_KEY_url_list);
+    auto encoded = serde.to_string(tr_variant{ std::move(top) });
+    encoded.pop_back();
+    auto layers = tr::bep52::PieceLayers{};
+    for (auto const& file : files_v2_)
+    {
+        if (!file.piece_layer.empty())
+        {
+            layers.try_emplace(file.root, file.piece_layer);
+        }
+    }
+    tr::bep52::append_piece_layers(encoded, layers);
+    if (!encoded_urls.empty())
+    {
+        encoded += "8:url-list";
+        encoded += encoded_urls;
+    }
+    encoded += 'e';
+    return encoded;
 }
 
 bool tr_metainfo_builder::save(std::string_view filename, tr_error* error) const
 {
-    return tr_file_save(filename, benc(error), error);
+    auto const encoded = benc(error);
+    return !encoded.empty() && tr_file_save(filename, encoded, error);
 }
 
 uint32_t tr_metainfo_builder::default_piece_size(uint64_t total_size) noexcept

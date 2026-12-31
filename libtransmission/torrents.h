@@ -14,6 +14,7 @@
 #include <ctime>
 #include <functional>
 #include <iterator>
+#include <map>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -41,13 +42,13 @@ public:
     // O(log n)
     [[nodiscard]] tr_torrent* get(tr_sha1_digest_t const& hash) const;
 
-    [[nodiscard]] tr_torrent* get(tr_torrent_metainfo const& metainfo) const
-    {
-        return get(metainfo.info_hash());
-    }
+    [[nodiscard]] tr_torrent* get(tr_torrent_metainfo const& metainfo) const;
+    [[nodiscard]] tr_torrent* get_by_swarm(tr_sha1_digest_t const& hash) const;
+    void remove_swarm_hashes(tr_torrent const* tor);
+    void add_swarm_hashes(tr_torrent* tor);
 
     // O(n)}
-    [[nodiscard]] tr_torrent* find_from_obfuscated_hash(tr_sha1_digest_t const& obfuscated_hash) const;
+    [[nodiscard]] std::optional<tr_sha1_digest_t> find_from_obfuscated_hash(tr_sha1_digest_t const& obfuscated_hash) const;
 
     // These convenience functions use get(tr_sha1_digest_t const&)
     // after parsing the magnet link to get the info hash. If you have
@@ -120,6 +121,7 @@ public:
 
 private:
     std::vector<tr_torrent*> by_hash_;
+    std::map<tr_sha1_digest_t, tr_torrent*> by_alternate_hash_;
 
     // This is a lookup table where by_id_[id]->id() == id.
     // There is a small tradeoff here -- lookup is O(1) at the cost

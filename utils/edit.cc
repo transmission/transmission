@@ -16,6 +16,7 @@
 #include <libtransmission/log.h>
 #include <libtransmission/quark.h>
 #include <libtransmission/string-utils.h>
+#include <libtransmission/torrent-metainfo.h>
 #include <libtransmission/tr-getopt.h>
 #include <libtransmission/utils.h>
 #include <libtransmission/variant.h>
@@ -99,24 +100,18 @@ int parseCommandLine(app_options& opts, int argc, char const* const* argv)
     return 0;
 }
 
-bool removeURL(tr_variant& metainfo, std::string_view url)
+bool removeURL(tr_variant::Map& map, std::string_view url)
 {
-    auto* const map = metainfo.get_if<tr_variant::Map>();
-    if (map == nullptr)
-    {
-        return false;
-    }
-
     bool changed = false;
 
-    if (auto sv_opt = map->value_if<std::string_view>(TR_KEY_announce); sv_opt && url == *sv_opt)
+    if (auto sv_opt = map.value_if<std::string_view>(TR_KEY_announce); sv_opt && url == *sv_opt)
     {
         fmt::print("\tRemoved '{:s}' from 'announce'\n", *sv_opt);
-        map->erase(TR_KEY_announce);
+        map.erase(TR_KEY_announce);
         changed = true;
     }
 
-    if (auto* al_vec = map->find_if<tr_variant::Vector>(TR_KEY_announce_list); al_vec != nullptr)
+    if (auto* al_vec = map.find_if<tr_variant::Vector>(TR_KEY_announce_list); al_vec != nullptr)
     {
         int tierIndex = 0;
 
@@ -159,21 +154,21 @@ bool removeURL(tr_variant& metainfo, std::string_view url)
         if (al_vec->empty())
         {
             fmt::print("\tNo tiers left... removing announce-list\n");
-            map->erase(TR_KEY_announce_list);
+            map.erase(TR_KEY_announce_list);
         }
     }
 
     /* if we removed the "announce" field and there's still another track left,
      * use it as the "announce" field */
-    if (changed && !map->value_if<std::string_view>(TR_KEY_announce))
+    if (changed && !map.value_if<std::string_view>(TR_KEY_announce))
     {
-        if (auto* al_vec = map->find_if<tr_variant::Vector>(TR_KEY_announce_list); al_vec != nullptr && !al_vec->empty())
+        if (auto* al_vec = map.find_if<tr_variant::Vector>(TR_KEY_announce_list); al_vec != nullptr && !al_vec->empty())
         {
             if (auto* const tier_vec = al_vec->front().get_if<tr_variant::Vector>(); tier_vec != nullptr && !tier_vec->empty())
             {
                 if (auto sv_opt = tier_vec->front().value_if<std::string_view>())
                 {
-                    (*map)[TR_KEY_announce] = std::string_view{ *sv_opt };
+                    map[TR_KEY_announce] = std::string_view{ *sv_opt };
                     fmt::print("\tAdded '{:s}' to announce\n", *sv_opt);
                 }
             }
@@ -202,25 +197,19 @@ bool removeURL(tr_variant& metainfo, std::string_view url)
     return ret;
 }
 
-bool replaceURL(tr_variant& metainfo, std::string_view oldval, std::string_view newval)
+bool replaceURL(tr_variant::Map& map, std::string_view oldval, std::string_view newval)
 {
-    auto* const map = metainfo.get_if<tr_variant::Map>();
-    if (map == nullptr)
-    {
-        return false;
-    }
-
     bool changed = false;
 
-    if (auto sv_opt = map->value_if<std::string_view>(TR_KEY_announce); sv_opt && tr_strv_contains(*sv_opt, oldval))
+    if (auto sv_opt = map.value_if<std::string_view>(TR_KEY_announce); sv_opt && tr_strv_contains(*sv_opt, oldval))
     {
         auto const newstr = replaceSubstr(*sv_opt, oldval, newval);
         fmt::print("\tReplaced in 'announce': '{:s}' --> '{:s}'\n", *sv_opt, newstr);
-        (*map)[TR_KEY_announce] = std::string_view{ newstr };
+        map[TR_KEY_announce] = std::string_view{ newstr };
         changed = true;
     }
 
-    if (auto* const al_vec = map->find_if<tr_variant::Vector>(TR_KEY_announce_list); al_vec != nullptr)
+    if (auto* const al_vec = map.find_if<tr_variant::Vector>(TR_KEY_announce_list); al_vec != nullptr)
     {
         int tierCount = 0;
 
@@ -269,17 +258,11 @@ bool replaceURL(tr_variant& metainfo, std::string_view oldval, std::string_view 
     return false;
 }
 
-bool addURL(tr_variant& metainfo, std::string_view url)
+bool addURL(tr_variant::Map& map, std::string_view url)
 {
-    auto* const map = metainfo.get_if<tr_variant::Map>();
-    if (map == nullptr)
-    {
-        return false;
-    }
-
     bool changed = false;
-    auto const announce_opt = map->value_if<std::string_view>(TR_KEY_announce);
-    auto* al_vec = map->find_if<tr_variant::Vector>(TR_KEY_announce_list);
+    auto const announce_opt = map.value_if<std::string_view>(TR_KEY_announce);
+    auto* al_vec = map.find_if<tr_variant::Vector>(TR_KEY_announce_list);
     bool const had_announce = announce_opt.has_value();
     bool const had_announce_list = al_vec != nullptr;
 
@@ -287,14 +270,14 @@ bool addURL(tr_variant& metainfo, std::string_view url)
     {
         /* this new tracker is the only one, so add it to "announce"... */
         fmt::print("\tAdded '{:s}' in 'announce'\n", url);
-        (*map)[TR_KEY_announce] = std::string_view{ url };
+        map[TR_KEY_announce] = std::string_view{ url };
         changed = true;
     }
     else
     {
         if (!had_announce_list)
         {
-            al_vec = map->insert_or_assign(TR_KEY_announce_list, tr_variant::make_vector(2)).first.get_if<tr_variant::Vector>();
+            al_vec = map.insert_or_assign(TR_KEY_announce_list, tr_variant::make_vector(2)).first.get_if<tr_variant::Vector>();
 
             if (had_announce)
             {
@@ -321,27 +304,21 @@ bool addURL(tr_variant& metainfo, std::string_view url)
     return changed;
 }
 
-bool setSource(tr_variant& metainfo, std::string_view source_value)
+bool setSource(tr_variant::Map& map, std::string_view source_value)
 {
-    auto* const map = metainfo.get_if<tr_variant::Map>();
-    if (map == nullptr)
-    {
-        return false;
-    }
-
-    auto const current_source_opt = map->value_if<std::string_view>(TR_KEY_source);
+    auto const current_source_opt = map.value_if<std::string_view>(TR_KEY_source);
 
     if (!current_source_opt)
     {
         fmt::print("\tAdded '{:s}' as source\n", source_value);
-        (*map)[TR_KEY_source] = std::string_view{ source_value };
+        map[TR_KEY_source] = std::string_view{ source_value };
         return true;
     }
 
     if (*current_source_opt != source_value)
     {
         fmt::print("\tUpdated source: '{:s}' -> '{:s}'\n", *current_source_opt, source_value);
-        (*map)[TR_KEY_source] = std::string_view{ source_value };
+        map[TR_KEY_source] = std::string_view{ source_value };
         return true;
     }
 
@@ -385,21 +362,10 @@ int tr_main(int argc, char* argv[])
         return EXIT_FAILURE;
     }
 
-    auto serde = tr_variant_serde::benc();
-    for (auto const& filename : options.files)
+    static constexpr auto Keys = std::array<tr_quark, 3>{ TR_KEY_announce, TR_KEY_announce_list, TR_KEY_source };
+    auto const edit = [&options](tr_variant::Map& top)
     {
-        bool changed = false;
-
-        fmt::print("{:s}\n", filename);
-
-        auto otop = serde.parse_file(filename);
-        if (!otop)
-        {
-            fmt::print("\tError reading file: {:s}\n", serde.error_.message());
-            continue;
-        }
-        auto& top = *otop;
-
+        auto changed = false;
         if (options.deleteme != nullptr)
         {
             changed |= removeURL(top, options.deleteme);
@@ -407,7 +373,7 @@ int tr_main(int argc, char* argv[])
 
         if (options.add != nullptr)
         {
-            changed = addURL(top, options.add);
+            changed |= addURL(top, options.add);
         }
 
         if (options.replace[0] != nullptr && options.replace[1] != nullptr)
@@ -417,17 +383,28 @@ int tr_main(int argc, char* argv[])
 
         if (options.source != nullptr)
         {
-            changed = setSource(top, options.source);
+            changed |= setSource(top, options.source);
         }
 
-        if (changed)
+        return changed;
+    };
+
+    auto status = EXIT_SUCCESS;
+    for (auto const& filename : options.files)
+    {
+        fmt::print("{:s}\n", filename);
+        auto error = tr_error{};
+        if (auto const changed = tr_torrent_metainfo::edit_file(filename, Keys, edit, &error); changed.has_value())
         {
-            ++changedCount;
-            serde.to_file(top, filename);
+            changedCount += *changed;
+        }
+        else
+        {
+            fmt::print(stderr, "\tError editing file: {:s}\n", error.message());
+            status = EXIT_FAILURE;
         }
     }
 
     fmt::print("Changed {:d} files\n", changedCount);
-
-    return EXIT_SUCCESS;
+    return status;
 }

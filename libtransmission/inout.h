@@ -39,7 +39,11 @@ struct tr_torrent;
     tr_block_info::Location const& loc,
     std::span<uint8_t const> writeme);
 
-/**
- * @brief Test to see if the piece matches its metainfo's SHA1 checksum.
- */
-[[nodiscard]] bool tr_ioTestPiece(tr_torrent const& tor, tr_piece_index_t piece);
+enum class tr_piece_check : uint8_t
+{
+    Invalid,
+    Valid,
+    HybridHashMismatch,
+};
+
+[[nodiscard]] tr_piece_check tr_ioTestPiece(tr_torrent const& tor, tr_piece_index_t piece);

@@ -97,6 +97,32 @@ TEST_F(MakemetaTest, comment)
     EXPECT_EQ(Comment, testBuilder(builder).comment());
 }
 
+TEST_F(MakemetaTest, v2FileTreeAndHashes)
+{
+    auto const dir = tr_pathbuf{ sandboxDir(), "/v2-files"sv };
+    createFileWithContents(tr_pathbuf{ dir, "/a"sv }, "abc"sv);
+    auto const data = std::string(32768U + 17U, 'x');
+    createFileWithContents(tr_pathbuf{ dir, "/b"sv }, std::string_view{ data });
+
+    auto builder = tr_metainfo_builder{ dir, tr_metainfo_builder::Format::V2 };
+    ASSERT_TRUE(builder.set_piece_size(32768U));
+    builder.set_webseeds({ "https://www.example.com/content/" });
+    auto const meta = testBuilder(builder);
+    ASSERT_TRUE(meta.has_v2_metadata());
+    EXPECT_FALSE(meta.has_v1_metadata());
+    ASSERT_EQ(meta.piece_count(), 3U);
+    EXPECT_EQ(meta.piece_size(0U), 3U);
+    EXPECT_EQ(meta.piece_size(1U), 32768U);
+    EXPECT_EQ(meta.piece_size(2U), 17U);
+    EXPECT_EQ(meta.piece_hash_v2(0U), tr_sha256::digest("abc"sv));
+    auto const leaf = tr_sha256::digest(std::string_view{ data }.substr(0U, 16384U));
+    EXPECT_EQ(meta.piece_hash_v2(1U), tr_sha256::digest(leaf, leaf));
+    auto const tail = tr_sha256::digest(std::string_view{ data }.substr(32768U));
+    EXPECT_EQ(meta.piece_hash_v2(2U), tr_sha256::digest(tail, tr_sha256_digest_t{}));
+    ASSERT_EQ(meta.webseed_count(), 1U);
+    EXPECT_EQ(meta.webseed(0U), "https://www.example.com/content/"sv);
+}
+
 TEST_F(MakemetaTest, source)
 {
     auto const files = makeRandomFiles(sandboxDir(), 1);

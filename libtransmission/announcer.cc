@@ -363,8 +363,13 @@ private:
 /** @brief A group of trackers in a single tier, as per the multitracker spec */
 struct tr_tier
 {
-    tr_tier(tr_announcer_impl* announcer, tr_torrent* tor_in, std::vector<tr_announce_list::tracker_info const*> const& infos)
+    tr_tier(
+        tr_announcer_impl* announcer,
+        tr_torrent* tor_in,
+        tr_sha1_digest_t const& hash,
+        std::vector<tr_announce_list::tracker_info const*> const& infos)
         : tor{ tor_in }
+        , swarm_hash{ hash }
     {
         trackers.reserve(std::size(infos));
         for (auto const* info : infos)
@@ -499,6 +504,7 @@ struct tr_tier
     std::optional<size_t> current_tracker_index_;
 
     tr_torrent* const tor;
+    tr_sha1_digest_t const swarm_hash;
 
     time_t scrapeAt = 0;
     time_t lastScrapeStartTime = 0;
@@ -580,7 +586,11 @@ struct tr_torrent_announcer
 
         for (auto const& [tier_num, infos] : tier_to_infos)
         {
-            tiers.emplace_back(announcer, tor, infos);
+            tiers.emplace_back(announcer, tor, tor->info_hash(), infos);
+            if (auto const alternate = tor->metainfo().alternate_swarm_hash())
+            {
+                tiers.emplace_back(announcer, tor, *alternate, infos);
+            }
         }
     }
 
@@ -597,13 +607,14 @@ struct tr_torrent_announcer
         return nullptr;
     }
 
-    tr_tier* getTierFromScrape(tr_interned_string scrape_url)
+    tr_tier* getTierFromScrape(tr_interned_string scrape_url, tr_sha1_digest_t const& hash)
     {
         for (auto& tier : tiers)
         {
             auto const* const tracker = tier.currentTracker();
 
-            if (tracker != nullptr && tracker->scrape_info != nullptr && tracker->scrape_info->scrape_url == scrape_url)
+            if (tier.swarm_hash == hash && tracker != nullptr && tracker->scrape_info != nullptr &&
+                tracker->scrape_info->scrape_url == scrape_url)
             {
                 return &tier;
             }
@@ -619,11 +630,16 @@ struct tr_torrent_announcer
 
     [[nodiscard]] bool findTracker(
         tr_interned_string announce_url,
+        tr_sha1_digest_t const& hash,
         tr_tier const** setme_tier,
         tr_tracker const** setme_tracker) const
     {
         for (auto const& tier : tiers)
         {
+            if (tier.swarm_hash != hash)
+            {
+                continue;
+            }
             for (auto const& tracker : tier.trackers)
             {
                 if (tracker.announce_url == announce_url)
@@ -728,6 +744,7 @@ void publishPeersPex(tr_tier* tier, std::vector<tr_pex> const& pex)
     {
         auto e = tr_tracker_event{};
         e.type = tr_tracker_event::Type::Peers;
+        e.v2_swarm = tier->tor->metainfo().is_v2_swarm(tier->swarm_hash);
         e.pex = pex;
         tr_logAddDebugTier(tier, fmt::format("tracker gave a list of {} peers.", std::size(pex)));
 
@@ -927,21 +944,22 @@ void on_announce_error(tr_tier* tier, std::string_view err, tr_announce_event e,
 {
     auto const* const current_tracker = tier->currentTracker();
     TR_ASSERT(current_tracker != nullptr);
+    auto const v2_waiting = tor->metainfo().needs_v2_hashes() && tor->metainfo().is_v2_swarm(tier->swarm_hash);
 
     return {
         .event = event,
-        .partial_seed = tor->is_partial_seed(),
+        .partial_seed = !v2_waiting && tor->is_partial_seed(),
         .port = announcer->session->advertisedPeerPort(),
         .key = tor->announce_key(),
         .numwant = event == TR_ANNOUNCE_EVENT_STOPPED ? 0 : Numwant,
         .up = tier->byteCounts[TR_ANN_UP],
         .down = tier->byteCounts[TR_ANN_DOWN],
         .corrupt = tier->byteCounts[TR_ANN_CORRUPT],
-        .leftUntilComplete = tor->has_metainfo() ? tor->total_size() - tor->has_total() : INT64_MAX,
+        .leftUntilComplete = tor->has_metainfo() ? tor->total_size() - (v2_waiting ? 0U : tor->has_total()) : INT64_MAX,
         .announce_url = current_tracker->announce_url,
         .tracker_id = current_tracker->tracker_id,
         .peer_id = tor->peer_id(),
-        .info_hash = tor->info_hash(),
+        .info_hash = tier->swarm_hash,
         .log_name = tier->buildLogName(),
     };
 }
@@ -953,7 +971,7 @@ void on_announce_error(tr_tier* tier, std::string_view err, tr_announce_event e,
         return nullptr;
     }
 
-    auto* const tor = announcer->session->torrents().get(info_hash);
+    auto* const tor = announcer->session->torrents().get_by_swarm(info_hash);
     if (tor == nullptr || tor->torrent_announcer == nullptr)
     {
         return nullptr;
@@ -970,6 +988,11 @@ void torrentAddAnnounce(tr_torrent* tor, tr_announce_event e, time_t announce_at
     // tell each tier to announce
     for (auto& tier : tor->torrent_announcer->tiers)
     {
+        if (e == TR_ANNOUNCE_EVENT_COMPLETED && tor->metainfo().needs_v2_hashes() &&
+            tor->metainfo().is_v2_swarm(tier.swarm_hash))
+        {
+            continue;
+        }
         tier_announce_event_push(&tier, e, announce_at);
     }
 }
@@ -1194,14 +1217,17 @@ void tr_announcerChangeMyPort(tr_torrent* tor)
 
 // ---
 
-void tr_announcerAddBytes(tr_torrent* tor, int type, uint32_t n_bytes)
+void tr_announcerAddBytes(tr_torrent* tor, int type, uint32_t n_bytes, std::optional<bool> v2_swarm)
 {
     TR_ASSERT(tr_isTorrent(tor));
     TR_ASSERT(type == TR_ANN_UP || type == TR_ANN_DOWN || type == TR_ANN_CORRUPT);
 
     for (auto& tier : tor->torrent_announcer->tiers)
     {
-        tier.byteCounts[type] += n_bytes;
+        if (!v2_swarm || tor->metainfo().is_v2_swarm(tier.swarm_hash) == *v2_swarm)
+        {
+            tier.byteCounts[type] += n_bytes;
+        }
     }
 }
 
@@ -1322,13 +1348,13 @@ void tr_announcer_impl::onScrapeDone(tr_scrape_response const& response)
     {
         auto const& row = response.rows[i];
 
-        auto* const tor = session->torrents().get(row.info_hash);
-        if (tor == nullptr)
+        auto* const tor = session->torrents().get_by_swarm(row.info_hash);
+        if (tor == nullptr || tor->torrent_announcer == nullptr)
         {
             continue;
         }
 
-        auto* const tier = tor->torrent_announcer->getTierFromScrape(response.scrape_url);
+        auto* const tier = tor->torrent_announcer->getTierFromScrape(response.scrape_url, row.info_hash);
         if (tier == nullptr)
         {
             continue;
@@ -1440,7 +1466,7 @@ void multiscrape(tr_announcer_impl* announcer, std::vector<tr_tier*> const& tier
                 continue;
             }
 
-            req->info_hash[req->info_hash_count] = tier->tor->info_hash();
+            req->info_hash[req->info_hash_count] = tier->swarm_hash;
             ++req->info_hash_count;
             tier->isScraping = true;
             tier->lastScrapeStartTime = now;
@@ -1454,7 +1480,7 @@ void multiscrape(tr_announcer_impl* announcer, std::vector<tr_tier*> const& tier
             req->scrape_url = scrape_info->scrape_url;
             req->log_name = tier->buildLogName();
 
-            req->info_hash[req->info_hash_count] = tier->tor->info_hash();
+            req->info_hash[req->info_hash_count] = tier->swarm_hash;
             ++req->info_hash_count;
             tier->isScraping = true;
             tier->lastScrapeStartTime = now;
@@ -1737,7 +1763,8 @@ size_t tr_announcerTrackerCount(tr_torrent const* tor)
         std::begin(tiers),
         std::end(tiers),
         size_t{},
-        [](size_t acc, auto const& cur) { return acc + std::size(cur.trackers); });
+        [tor](size_t acc, auto const& cur)
+        { return acc + (cur.swarm_hash == tor->info_hash() ? std::size(cur.trackers) : 0U); });
 }
 
 tr_tracker_view tr_announcerTracker(tr_torrent const* tor, size_t nth)
@@ -1751,6 +1778,10 @@ tr_tracker_view tr_announcerTracker(tr_torrent const* tor, size_t nth)
     auto tracker_index = size_t{ 0 };
     for (auto const& tier : tor->torrent_announcer->tiers)
     {
+        if (tier.swarm_hash != tor->info_hash())
+        {
+            continue;
+        }
         for (auto const& tracker : tier.trackers)
         {
             if (tracker_index == nth)
@@ -1781,48 +1812,52 @@ void tr_announcer_impl::resetTorrent(tr_torrent* tor)
     tor->torrent_announcer = new tr_torrent_announcer{ this, tor };
     auto* const newer = tor->torrent_announcer;
 
-    // copy the tracker counts into the new replacementa
     if (older != nullptr)
     {
-        for (auto& new_tier : newer->tiers)
-        {
-            for (auto& new_tracker : new_tier.trackers)
-            {
-                tr_tier const* old_tier = nullptr;
-                tr_tracker const* old_tracker = nullptr;
-                if (older->findTracker(new_tracker.announce_url, &old_tier, &old_tracker))
-                {
-                    new_tracker.set_seeder_count(old_tracker->seeder_count());
-                    new_tracker.set_leecher_count(old_tracker->leecher_count());
-                    new_tracker.set_download_count(old_tracker->download_count());
-                    new_tracker.set_downloader_count(old_tracker->downloader_count());
-
-                    new_tier.announce_events = old_tier->announce_events;
-                    new_tier.announce_event_priority = old_tier->announce_event_priority;
-
-                    auto const* const old_current = old_tier->currentTracker();
-                    new_tier.current_tracker_index_ = old_current == nullptr ? std::nullopt :
-                                                                               new_tier.indexOf(old_current->announce_url);
-                }
-            }
-        }
+        newer->callback = std::move(older->callback);
     }
 
-    // kickstart any tiers that didn't get started:
-    // 1. ensure every tier has a current tracker
-    // 2. if we weren't already talking to the current tracker, then say hello
-    auto const is_running = tor->is_running();
-    auto const now = tr_time();
-    for (auto& tier : newer->tiers)
+    auto tiers = std::exchange(newer->tiers, {});
+    newer->tiers.reserve(tiers.size());
+    for (auto& tier : tiers)
     {
-        if (!tier.current_tracker_index_)
+        tr_tier const* active_tier = nullptr;
+        for (auto& tracker : tier.trackers)
         {
-            tier.useNextTracker();
-
-            if (is_running)
+            tr_tier const* old_tier = nullptr;
+            tr_tracker const* old_tracker = nullptr;
+            if (older == nullptr || !older->findTracker(tracker.announce_url, tier.swarm_hash, &old_tier, &old_tracker))
             {
-                tier_announce_event_push(&tier, TR_ANNOUNCE_EVENT_STARTED, now);
+                continue;
             }
+
+            tracker.set_seeder_count(old_tracker->seeder_count());
+            tracker.set_leecher_count(old_tracker->leecher_count());
+            tracker.set_download_count(old_tracker->download_count());
+            tracker.set_downloader_count(old_tracker->downloader_count());
+            tracker.tracker_id = old_tracker->tracker_id;
+            tracker.consecutive_failures = old_tracker->consecutive_failures;
+            if (active_tier == nullptr && old_tracker == old_tier->currentTracker())
+            {
+                active_tier = old_tier;
+                tier.current_tracker_index_ = tier.indexOf(tracker.announce_url);
+            }
+        }
+
+        if (active_tier != nullptr)
+        {
+            // In-flight responses look up the tier by ID. Keep its ID, queue and timers together.
+            auto& kept = newer->tiers.emplace_back(*active_tier);
+            kept.trackers = std::move(tier.trackers);
+            kept.current_tracker_index_ = tier.current_tracker_index_;
+        }
+        else
+        {
+            if (tor->is_running())
+            {
+                tier_announce_event_push(&tier, TR_ANNOUNCE_EVENT_STARTED, tr_time());
+            }
+            newer->tiers.emplace_back(std::move(tier));
         }
     }
 

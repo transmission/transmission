@@ -173,6 +173,7 @@ private:
         [[nodiscard]] std::vector<tr_torrent_id_t> torrents_allowing_dht() const override;
 
         [[nodiscard]] tr_sha1_digest_t torrent_info_hash(tr_torrent_id_t id) const override;
+        [[nodiscard]] std::optional<tr_sha1_digest_t> alternate_torrent_info_hash(tr_torrent_id_t id) const override;
 
         [[nodiscard]] std::string_view config_dir() const override
         {

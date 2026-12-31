@@ -353,6 +353,12 @@ protected:
             return {};
         }
 
+        [[nodiscard]] std::optional<tr_sha1_digest_t> alternate_torrent_info_hash(tr_torrent_id_t id) const override
+        {
+            auto const iter = alternate_info_hashes_.find(id);
+            return iter != alternate_info_hashes_.end() ? std::optional{ iter->second } : std::nullopt;
+        }
+
         [[nodiscard]] std::string_view config_dir() const override
         {
             return config_dir_;
@@ -375,6 +381,7 @@ protected:
         std::string config_dir_;
         std::vector<tr_torrent_id_t> torrents_allowing_dht_;
         std::map<tr_torrent_id_t, tr_sha1_digest_t> info_hashes_;
+        std::map<tr_torrent_id_t, tr_sha1_digest_t> alternate_info_hashes_;
         MockDht mock_dht_;
         MockTimerMaker mock_timer_maker_;
     };
@@ -658,6 +665,19 @@ TEST_F(DhtTest, announcesTorrents)
     EXPECT_EQ(info_hash, mock_dht.searched_[1].info_hash);
     EXPECT_EQ(PeerPort, mock_dht.searched_[1].port);
     EXPECT_EQ(AF_INET6, mock_dht.searched_[1].af);
+
+    // A hybrid magnet can learn its second identity after announcing the first.
+    auto const alternate = tr_rand_obj<tr_sha1_digest_t>();
+    mediator.alternate_info_hashes_[Id] = alternate;
+    waitFor(event_base_, MockTimerInterval * 10);
+
+    ASSERT_EQ(4U, std::size(mock_dht.searched_));
+    EXPECT_EQ(alternate, mock_dht.searched_[2].info_hash);
+    EXPECT_EQ(PeerPort, mock_dht.searched_[2].port);
+    EXPECT_EQ(AF_INET, mock_dht.searched_[2].af);
+    EXPECT_EQ(alternate, mock_dht.searched_[3].info_hash);
+    EXPECT_EQ(PeerPort, mock_dht.searched_[3].port);
+    EXPECT_EQ(AF_INET6, mock_dht.searched_[3].af);
 }
 
 TEST_F(DhtTest, callsPeriodicPeriodically)

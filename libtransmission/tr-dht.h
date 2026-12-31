@@ -11,6 +11,7 @@
 #include <cstddef> // size_t
 #include <ctime>
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -91,6 +92,10 @@ public:
 
         [[nodiscard]] virtual std::vector<tr_torrent_id_t> torrents_allowing_dht() const = 0;
         [[nodiscard]] virtual tr_sha1_digest_t torrent_info_hash(tr_torrent_id_t) const = 0;
+        [[nodiscard]] virtual std::optional<tr_sha1_digest_t> alternate_torrent_info_hash(tr_torrent_id_t) const
+        {
+            return {};
+        }
 
         [[nodiscard]] virtual std::string_view config_dir() const = 0;
         [[nodiscard]] virtual tr::TimerMaker& timer_maker() = 0;

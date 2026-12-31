@@ -43,7 +43,7 @@ char constexpr Usage[] = "Usage: transmission-create [options] <file|directory>"
 uint32_t constexpr KiB = 1024;
 
 using Arg = tr_option::Arg;
-auto constexpr Options = std::array<tr_option, 10>{ {
+auto constexpr Options = std::array<tr_option, 11>{ {
     { 'p', "private", "Allow this torrent to only be used with the specified tracker(s)", "p", Arg::None, nullptr },
     { 'r', "source", "Set the source for private trackers", "r", Arg::Required, "<source>" },
     { 'o', "outfile", "Save the generated .torrent to this filename", "o", Arg::Required, "<file>" },
@@ -53,6 +53,7 @@ auto constexpr Options = std::array<tr_option, 10>{ {
     { 'w', "webseed", "Add a webseed URL", "w", Arg::Required, "<url>" },
     { 'x', "anonymize", R"(Omit "Creation date" and "Created by" info)", nullptr, Arg::None, nullptr },
     { 'V', "version", "Show version number and exit", "V", Arg::None, nullptr },
+    { '2', "v2", "Create a BitTorrent v2 torrent", nullptr, Arg::None, nullptr },
     { 0, nullptr, nullptr, nullptr, Arg::None, nullptr },
 } };
 static_assert(Options[std::size(Options) - 2].val != 0);
@@ -72,6 +73,7 @@ struct app_options
     bool anonymize = false;
     bool is_private = false;
     bool show_version = false;
+    bool v2 = false;
 };
 
 int parseCommandLine(app_options& options, int argc, char const* const* argv)
@@ -85,6 +87,10 @@ int parseCommandLine(app_options& options, int argc, char const* const* argv)
         {
         case 'V':
             options.show_version = true;
+            break;
+
+        case '2':
+            options.v2 = true;
             break;
 
         case 'p':
@@ -211,7 +217,9 @@ int tr_main(int argc, char* argv[])
 
     fmt::print("Creating torrent \"{:s}\"\n", options.outfile);
 
-    auto builder = tr_metainfo_builder(options.infile);
+    auto builder = tr_metainfo_builder(
+        options.infile,
+        options.v2 ? tr_metainfo_builder::Format::V2 : tr_metainfo_builder::Format::V1);
     auto const n_files = builder.file_count();
     if (n_files == 0U)
     {

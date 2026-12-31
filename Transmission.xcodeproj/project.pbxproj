@@ -11,6 +11,8 @@
 		0A6169A80FE5C9A200C66CE6 /* bitfield.h in Headers */ = {isa = PBXBuildFile; fileRef = 0A6169A60FE5C9A200C66CE6 /* bitfield.h */; };
 		0A89346B736DBCF81F3A4850 /* torrent-metainfo.cc in Sources */ = {isa = PBXBuildFile; fileRef = 0A89346B736DBCF81F3A4851 /* torrent-metainfo.cc */; };
 		0A89346B736DBCF81F3A4852 /* torrent-metainfo.h in Headers */ = {isa = PBXBuildFile; fileRef = 0A89346B736DBCF81F3A4853 /* torrent-metainfo.h */; };
+		EDB520022F60000100B05201 /* bep52-piece-layers.h in Headers */ = {isa = PBXBuildFile; fileRef = EDB520012F60000100B05201 /* bep52-piece-layers.h */; };
+		EDB520042F60000100B05201 /* bep52.h in Headers */ = {isa = PBXBuildFile; fileRef = EDB520032F60000100B05201 /* bep52.h */; };
 		EDB550032F55000100B05501 /* bep55-holepunch.cc in Sources */ = {isa = PBXBuildFile; fileRef = EDB550012F55000100B05501 /* bep55-holepunch.cc */; };
 		EDB550042F55000100B05501 /* bep55-holepunch.h in Headers */ = {isa = PBXBuildFile; fileRef = EDB550022F55000100B05501 /* bep55-holepunch.h */; };
 		EDB550062F55000100B05501 /* bep55-introducer-store.h in Headers */ = {isa = PBXBuildFile; fileRef = EDB550052F55000100B05501 /* bep55-introducer-store.h */; };
@@ -642,6 +644,8 @@
 		0A6169A60FE5C9A200C66CE6 /* bitfield.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; path = bitfield.h; sourceTree = "<group>"; };
 		0A89346B736DBCF81F3A4851 /* torrent-metainfo.cc */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "torrent-metainfo.cc"; sourceTree = "<group>"; };
 		0A89346B736DBCF81F3A4853 /* torrent-metainfo.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; path = "torrent-metainfo.h"; sourceTree = "<group>"; };
+		EDB520012F60000100B05201 /* bep52-piece-layers.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; path = "bep52-piece-layers.h"; sourceTree = "<group>"; };
+		EDB520032F60000100B05201 /* bep52.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; path = bep52.h; sourceTree = "<group>"; };
 		EDB550012F55000100B05501 /* bep55-holepunch.cc */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "bep55-holepunch.cc"; sourceTree = "<group>"; };
 		EDB550022F55000100B05501 /* bep55-holepunch.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; path = "bep55-holepunch.h"; sourceTree = "<group>"; };
 		EDB550052F55000100B05501 /* bep55-introducer-store.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; path = "bep55-introducer-store.h"; sourceTree = "<group>"; };
@@ -1873,6 +1877,8 @@
 				A21FBBAA0EDA78C300BC3C51 /* bandwidth.cc */,
 				A21FBBA90EDA78C300BC3C51 /* bandwidth.h */,
 				2856E0656A49F2665D69E761 /* benc.h */,
+				EDB520012F60000100B05201 /* bep52-piece-layers.h */,
+				EDB520032F60000100B05201 /* bep52.h */,
 				EDB550012F55000100B05501 /* bep55-holepunch.cc */,
 				EDB550022F55000100B05501 /* bep55-holepunch.h */,
 				EDB550052F55000100B05501 /* bep55-introducer-store.h */,
@@ -2525,6 +2531,8 @@
 				A220EC5C118C8A060022B4BE /* tr-lpd.h in Headers */,
 				CAB35C64252F6F5E00552A55 /* mime-types.h in Headers */,
 				2856E0656A49F2665D69E760 /* benc.h in Headers */,
+				EDB520022F60000100B05201 /* bep52-piece-layers.h in Headers */,
+				EDB520042F60000100B05201 /* bep52.h in Headers */,
 				EDB550042F55000100B05501 /* bep55-holepunch.h in Headers */,
 				EDB550062F55000100B05501 /* bep55-introducer-store.h in Headers */,
 				E975121263DD973CAF4AEBA0 /* timer.h in Headers */,

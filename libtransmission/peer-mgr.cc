@@ -70,7 +70,7 @@ namespace
 class HandshakeMediator final : public tr_handshake::Mediator
 {
 private:
-    [[nodiscard]] static std::optional<TorrentInfo> torrent(tr_torrent* tor)
+    [[nodiscard]] static std::optional<TorrentInfo> torrent(tr_torrent* tor, tr_sha1_digest_t const& hash)
     {
         if (tor == nullptr)
         {
@@ -78,11 +78,12 @@ private:
         }
 
         return TorrentInfo{
-            .info_hash = tor->info_hash(),
+            .info_hash = hash,
             .client_peer_id = tor->peer_id(),
             .id = tor->id(),
             .is_done = tor->is_done(),
             .is_running = tor->is_running(),
+            .upgrade_hash = hash == tor->info_hash() ? tor->metainfo().alternate_swarm_hash() : std::nullopt,
         };
     }
 
@@ -96,13 +97,14 @@ public:
 
     [[nodiscard]] std::optional<TorrentInfo> torrent(tr_sha1_digest_t const& info_hash) const override
     {
-        return torrent(torrents_.get(info_hash));
+        return torrent(torrents_.get_by_swarm(info_hash), info_hash);
     }
 
     [[nodiscard]] std::optional<TorrentInfo> torrent_from_obfuscated(
         tr_sha1_digest_t const& obfuscated_info_hash) const override
     {
-        return torrent(torrents_.find_from_obfuscated_hash(obfuscated_info_hash));
+        auto const hash = torrents_.find_from_obfuscated_hash(obfuscated_info_hash);
+        return hash ? torrent(*hash) : std::nullopt;
     }
 
     [[nodiscard]] bool allows_dht() const override
@@ -640,7 +642,7 @@ public:
                 auto* const tor = s->tor;
 
                 tor->bytes_uploaded_ += event.length;
-                tr_announcerAddBytes(tor, TR_ANN_UP, event.length);
+                tr_announcerAddBytes(tor, TR_ANN_UP, event.length, msgs->is_v2_swarm());
                 tor->set_date_active(tr_time());
                 tor->session->add_uploaded(event.length);
             }
@@ -649,6 +651,10 @@ public:
 
         case tr_peer_event::Type::ClientGotPieceData:
             on_client_got_piece_data(s->tor, event.length, tr_time());
+            if (s->tor->metainfo().is_hybrid())
+            {
+                tr_announcerAddBytes(s->tor, TR_ANN_DOWN, event.length, msgs->is_v2_swarm());
+            }
             break;
 
         case tr_peer_event::Type::ClientGotHave:
@@ -867,7 +873,7 @@ private:
             }
         }
 
-        if (piece_came_from_peers) /* webseed downloads don't belong in announce totals */
+        if (piece_came_from_peers && !tor->metainfo().is_hybrid()) /* exclude webseed data */
         {
             tr_announcerAddBytes(tor, TR_ANN_DOWN, tor->piece_size(piece));
         }
@@ -1136,7 +1142,7 @@ public:
 
     [[nodiscard]] tr_swarm* get_existing_swarm(tr_sha1_digest_t const& hash) const
     {
-        auto* const tor = torrents_.get(hash);
+        auto* const tor = torrents_.get_by_swarm(hash);
         return tor == nullptr ? nullptr : tor->swarm;
     }
 
@@ -1269,7 +1275,10 @@ namespace
 
 // BEP 55: Find a connected peer that introduced the given target endpoint via PEX
 // and supports holepunch. Returns nullptr if no suitable introducer is found.
-[[nodiscard]] tr_peerMsgs* find_holepunch_introducer(tr_torrent const* const tor, tr_socket_address const& target_endpoint)
+[[nodiscard]] tr_peerMsgs* find_holepunch_introducer(
+    tr_torrent const* const tor,
+    tr_socket_address const& target_endpoint,
+    bool v2_swarm)
 {
     auto const* const s = tor->swarm;
     if (s == nullptr)
@@ -1287,7 +1296,7 @@ namespace
     }
 
     auto* peer = find_connected_peer(s, *introducer_addr);
-    if (peer == nullptr)
+    if (peer == nullptr || peer->is_v2_swarm() != v2_swarm)
     {
         tr_logAddTraceTor(
             tor,
@@ -1342,7 +1351,7 @@ void tr_peerMgrHandleHolepunchRendezvous(tr_torrent* tor, tr_peerMsgs& sender, t
     }
 
     auto* target = find_connected_peer(s, target_endpoint);
-    if (target == nullptr)
+    if (target == nullptr || target->is_v2_swarm() != sender.is_v2_swarm())
     {
         tr_logAddTraceTor(tor, fmt::format("BEP 55: rendezvous target {} not connected", target_endpoint.display_name()));
         sender.send_ut_holepunch(bep55::MsgError, target_endpoint, bep55::ErrNotConnected);
@@ -1565,7 +1574,11 @@ void create_bit_torrent_peer(
                         swarm,
                         fmt::format("BEP 55: skipping rendezvous for {} — it is our own address", info->display_name()));
                 }
-                else if (auto* const introducer = find_holepunch_introducer(tor, socket_address))
+                else if (
+                    auto* const introducer = find_holepunch_introducer(
+                        tor,
+                        socket_address,
+                        tor->metainfo().is_v2_swarm(result.io->torrent_hash())))
                 {
                     introducer->send_ut_holepunch(bep55::MsgRendezvous, socket_address);
                     tr_logAddDebugSwarm(
@@ -1602,6 +1615,8 @@ void create_bit_torrent_peer(
     {
         return false;
     }
+
+    info->found_in_v2_swarm |= swarm->tor->metainfo().is_v2_swarm(result.io->torrent_hash());
 
     if (!result.io->is_incoming())
     {
@@ -1669,7 +1684,7 @@ void tr_peerMgrAddIncoming(tr_peerMgr* manager, std::shared_ptr<tr_peer_socket> 
 }
 
 // TODO(C++20): convert to std::span
-size_t tr_peerMgrAddPex(tr_torrent* tor, tr_peer_from from, tr_pex const* pex, size_t n_pex)
+size_t tr_peerMgrAddPex(tr_torrent* tor, tr_peer_from from, tr_pex const* pex, size_t n_pex, bool v2_swarm)
 {
     size_t n_used = 0;
     tr_swarm* s = tor->swarm;
@@ -1681,7 +1696,7 @@ size_t tr_peerMgrAddPex(tr_torrent* tor, tr_peer_from from, tr_pex const* pex, s
             !s->manager->blocklists_.contains(pex->socket_address.address()) && pex->is_valid_for_peers(from) &&
             from != TR_PEER_FROM_INCOMING)
         {
-            s->ensure_info_exists(pex->socket_address, pex->flags, from);
+            s->ensure_info_exists(pex->socket_address, pex->flags, from)->found_in_v2_swarm |= v2_swarm;
             ++n_used;
         }
     }
@@ -1773,7 +1788,12 @@ namespace get_peers_helpers
 } // namespace get_peers_helpers
 } // namespace
 
-std::vector<tr_pex> tr_peerMgrGetPeers(tr_torrent const* tor, uint8_t address_type, uint8_t list_mode, size_t max_peer_count)
+std::vector<tr_pex> tr_peerMgrGetPeers(
+    tr_torrent const* tor,
+    uint8_t address_type,
+    uint8_t list_mode,
+    size_t max_peer_count,
+    std::optional<bool> v2_swarm)
 {
     using namespace get_peers_helpers;
 
@@ -1794,7 +1814,7 @@ std::vector<tr_pex> tr_peerMgrGetPeers(tr_torrent const* tor, uint8_t address_ty
         infos.reserve(std::size(peers));
         for (auto const& peer : peers)
         {
-            if (peer->socket_address().address().type == address_type)
+            if (peer->socket_address().address().type == address_type && (!v2_swarm || peer->is_v2_swarm() == *v2_swarm))
             {
                 infos.emplace_back(peer->peer_info.get());
             }
@@ -2932,7 +2952,8 @@ void initiate_connection(tr_peerMgr* mgr, tr_swarm* s, tr_peer_info& peer_info)
         session,
         &session->top_bandwidth_,
         peer_info.listen_socket_address(),
-        s->tor->info_hash(),
+        peer_info.found_in_v2_swarm ? s->tor->metainfo().alternate_swarm_hash().value_or(s->tor->info_hash()) :
+                                      s->tor->info_hash(),
         s->tor->is_seed(),
         peer_supports_utp);
 
@@ -2956,7 +2977,7 @@ void initiate_connection(tr_peerMgr* mgr, tr_swarm* s, tr_peer_info& peer_info)
 } // namespace connect_helpers
 } // namespace
 
-void tr_peerMgrConnectHolepunch(tr_torrent* tor, tr_socket_address const& endpoint)
+void tr_peerMgrConnectHolepunch(tr_torrent* tor, tr_socket_address const& endpoint, bool v2_swarm)
 {
     using namespace handshake_helpers;
 
@@ -3060,7 +3081,9 @@ void tr_peerMgrConnectHolepunch(tr_torrent* tor, tr_socket_address const& endpoi
     // blocklist, and peer-limit checks.
     tr_logAddDebugTor(tor, fmt::format("BEP 55: initiating uTP holepunch connect to {}", endpoint.display_name()));
 
-    auto peer_io = tr_peerIo::new_outgoing_utp(session, &session->top_bandwidth_, endpoint, tor->info_hash(), tor->is_seed());
+    peer_info->found_in_v2_swarm |= v2_swarm;
+    auto const hash = v2_swarm ? tor->metainfo().alternate_swarm_hash().value_or(tor->info_hash()) : tor->info_hash();
+    auto peer_io = tr_peerIo::new_outgoing_utp(session, &session->top_bandwidth_, endpoint, hash, tor->is_seed());
 
     if (!peer_io)
     {
@@ -3103,7 +3126,7 @@ void tr_peerMgr::make_new_peer_connections()
                 // connect, which could fall back to TCP and never open a NAT mapping.
                 if (peer_info->is_holepunch_attempt())
                 {
-                    tr_peerMgrConnectHolepunch(tor, sock_addr);
+                    tr_peerMgrConnectHolepunch(tor, sock_addr, peer_info->found_in_v2_swarm);
                 }
                 else
                 {
@@ -3119,7 +3142,7 @@ void tr_peerMgr::make_new_peer_connections()
 
 void HandshakeMediator::set_utp_failed(tr_sha1_digest_t const& info_hash, tr_socket_address const& socket_address)
 {
-    if (auto* const tor = torrents_.get(info_hash); tor != nullptr)
+    if (auto* const tor = torrents_.get_by_swarm(info_hash); tor != nullptr)
     {
         if (auto const& peer_info = tor->swarm->get_existing_peer_info(socket_address))
         {

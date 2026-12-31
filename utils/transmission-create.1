@@ -9,6 +9,7 @@
 .Nm
 .Op Fl h
 .Op Fl p
+.Op Fl -v2
 .Op Fl o Ar file
 .Op Fl c Ar comment
 .Op Fl t Ar tracker
@@ -26,6 +27,8 @@ Show a short help page and exit.
 Save the generated .torrent to this filename.
 .It Fl p Fl -private
 Flag the torrent as intended for use on private trackers.
+.It Fl -v2
+Create a BitTorrent v2 torrent. The default format is BitTorrent v1.
 .It Fl c Fl -comment
 Add a comment to the torrent file.
 .It Fl s Fl -piecesize
