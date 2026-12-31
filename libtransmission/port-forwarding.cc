@@ -58,6 +58,11 @@ public:
     {
         if (enabled)
         {
+            if (!allow_upnp_ && !is_enabled_)
+            {
+                tr_logAddWarn(_("UPnP is unavailable while IPv6 is disabled. Only NAT-PMP will be used for port forwarding."));
+            }
+
             is_enabled_ = true;
             startTimer();
         }
