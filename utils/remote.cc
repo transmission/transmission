@@ -2409,7 +2409,14 @@ CURL* tr_curl_easy_init(std::string* writebuf, RemoteConfig& config)
     }
 
     auto const request_header = fmt::format("{}: {}", TrRpcRequestHeader, TrRpcRequestHeaderValue);
-    auto* custom_headers = curl_slist_append(nullptr, request_header.c_str());
+    curl_slist* custom_headers = nullptr;
+    // `--json` prints the server's response verbatim, so its format must match
+    // the server's version. Omitting this header while the version is unknown
+    // makes the server send a 409 that reveals it before any request is handled.
+    if (!config.json || config.network_style == api_compat::Style::Tr5)
+    {
+        custom_headers = curl_slist_append(custom_headers, request_header.c_str());
+    }
     if (auto const& str = config.session_id; !std::empty(str))
     {
         auto const h = fmt::format("{:s}: {:s}", TrRpcSessionIdHeader, str);
