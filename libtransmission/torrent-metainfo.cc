@@ -591,7 +591,6 @@ private:
         {
             auto component = tr_strv_to_utf8_string(key(i).value_or(std::string_view{}));
             std::ranges::replace(component, '/', '_');
-            std::ranges::replace(component, '\\', '_');
             auto sanitized = tr_torrent_files::sanitize_subpath(component);
             if (sanitized.empty())
             {

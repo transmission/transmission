@@ -350,6 +350,40 @@ TEST_F(TorrentMetainfoTest, hybridLayoutExcludesPaddingFiles)
     }
 }
 
+TEST_F(TorrentMetainfoTest, v2FilenamesAreSanitizedLikeV1)
+{
+    auto contents = std::vector<char>{};
+    auto error = tr_error{};
+    ASSERT_TRUE(tr_file_read(
+        LIBTRANSMISSION_TEST_ASSETS_DIR "/../../utils/assets/bittorrent-v2-hybrid-test.torrent"sv,
+        contents,
+        &error))
+        << error;
+
+    // Rename a file in both the v1 file list and the v2 file tree.
+    static auto constexpr OldName = "readme.txt"sv;
+    static auto constexpr NewName = "readm\\.txt"sv;
+    static_assert(std::size(OldName) == std::size(NewName));
+    auto benc = std::string{ contents.begin(), contents.end() };
+    auto n_renamed = size_t{};
+    for (auto pos = benc.find(OldName); pos != std::string::npos; pos = benc.find(OldName, pos))
+    {
+        benc.replace(pos, std::size(OldName), NewName);
+        ++n_renamed;
+    }
+    ASSERT_EQ(2U, n_renamed);
+
+    auto tm = tr_torrent_metainfo{};
+    ASSERT_TRUE(tm.parse_benc(benc, &error)) << error;
+    auto const expected = tr_torrent_files::sanitize_subpath(NewName);
+    auto n_found = size_t{};
+    for (tr_file_index_t i = 0; i < tm.file_count(); ++i)
+    {
+        n_found += tm.file_subpath(i).ends_with(expected) ? 1U : 0U;
+    }
+    EXPECT_EQ(1U, n_found);
+}
+
 TEST_F(TorrentMetainfoTest, hybridPieceLayersCanBeRestored)
 {
     auto original = std::vector<char>{};
