@@ -2512,3 +2512,84 @@ TEST_F(PeerMgrWishlistTest, unalignedTorrentSelected2ConsecutivePieces)
         EXPECT_TRUE(requested.has_all());
     }
 }
+
+TEST_F(PeerMgrWishlistTest, sequentialDownloadOrdersSpansByWishlistPriority)
+{
+    auto mediator = MockMediator{};
+
+    // Piece 0 is already requested; the short last piece comes before piece 1.
+    mediator.block_span_[0] = { .begin = 0, .end = 100 };
+    mediator.block_span_[1] = { .begin = 100, .end = 200 };
+    mediator.block_span_[2] = { .begin = 200, .end = 300 };
+    mediator.block_span_[3] = { .begin = 300, .end = 310 };
+
+    for (tr_piece_index_t i = 0; i < mediator.piece_count(); ++i)
+    {
+        mediator.piece_replication_[i] = 1;
+        mediator.client_wants_piece_.insert(i);
+    }
+
+    mediator.is_sequential_download_ = true;
+
+    auto wishlist = Wishlist{ mediator };
+    wishlist.on_sent_request(mediator.block_span_[0]);
+
+    auto const spans = wishlist.next(64, PeerHasAllPieces);
+    ASSERT_EQ(2U, std::size(spans));
+    EXPECT_EQ(300U, spans[0].begin);
+    EXPECT_EQ(310U, spans[0].end);
+    EXPECT_EQ(100U, spans[1].begin);
+    EXPECT_EQ(154U, spans[1].end);
+}
+
+TEST_F(PeerMgrWishlistTest, ordersSpansByPriorityAndCoalescesAdjacentBlocks)
+{
+    // A high-priority piece at the end should come before lower-offset normal pieces.
+    {
+        auto mediator = MockMediator{};
+        mediator.block_span_[0] = { .begin = 0, .end = 100 };
+        mediator.block_span_[1] = { .begin = 100, .end = 200 };
+        mediator.block_span_[2] = { .begin = 200, .end = 220 };
+
+        for (tr_piece_index_t i = 0; i < mediator.piece_count(); ++i)
+        {
+            mediator.piece_replication_[i] = 1;
+            mediator.client_wants_piece_.insert(i);
+        }
+
+        mediator.piece_priority_[0] = TR_PRI_NORMAL;
+        mediator.piece_priority_[1] = TR_PRI_NORMAL;
+        mediator.piece_priority_[2] = TR_PRI_HIGH;
+
+        auto const spans = Wishlist{ mediator }.next(64, PeerHasAllPieces);
+        ASSERT_EQ(2U, std::size(spans));
+        EXPECT_EQ(200U, spans[0].begin);
+        EXPECT_EQ(220U, spans[0].end);
+        EXPECT_EQ(44U, spans[1].end - spans[1].begin);
+    }
+
+    // Coalescing piece 0 with later pieces keeps piece 0's earliest wishlist rank.
+    {
+        auto mediator = MockMediator{};
+        mediator.block_span_[0] = { .begin = 0, .end = 16 };
+        mediator.block_span_[1] = { .begin = 16, .end = 32 };
+        mediator.block_span_[2] = { .begin = 32, .end = 48 };
+        mediator.block_span_[3] = { .begin = 48, .end = 64 };
+        mediator.block_span_[4] = { .begin = 64, .end = 74 };
+
+        for (tr_piece_index_t i = 0; i < mediator.piece_count(); ++i)
+        {
+            mediator.piece_replication_[i] = 1;
+            mediator.client_wants_piece_.insert(i);
+        }
+
+        mediator.is_sequential_download_ = true;
+
+        auto const spans = Wishlist{ mediator }.next(64, PeerHasAllPieces);
+        ASSERT_EQ(2U, std::size(spans));
+        EXPECT_EQ(0U, spans[0].begin);
+        EXPECT_EQ(54U, spans[0].end);
+        EXPECT_EQ(64U, spans[1].begin);
+        EXPECT_EQ(74U, spans[1].end);
+    }
+}
