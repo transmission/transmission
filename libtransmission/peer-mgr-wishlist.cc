@@ -3,7 +3,7 @@
 // or any future license endorsed by Mnemosyne LLC.
 // License text can be found in the licenses/ folder.
 
-#include <algorithm> // std::adjacent_find, std::sort
+#include <algorithm> // std::min
 #include <array>
 #include <cstddef>
 #include <functional>
@@ -23,26 +23,47 @@
 
 namespace
 {
-[[nodiscard]] TR_CONSTEXPR_VEC std::vector<tr_block_span_t> make_spans(small::vector<tr_block_index_t> const& blocks)
+struct RankedBlock
+{
+    tr_block_index_t block;
+    size_t rank;
+};
+
+struct RankedSpan
+{
+    tr_block_span_t span;
+    size_t rank;
+};
+
+[[nodiscard]] TR_CONSTEXPR_VEC std::vector<tr_block_span_t> make_spans(small::vector<RankedBlock> const& blocks)
 {
     if (std::empty(blocks))
     {
         return {};
     }
 
-    auto spans = std::vector<tr_block_span_t>{};
-    spans.reserve(std::size(blocks));
+    auto ranked_spans = std::vector<RankedSpan>{};
+    ranked_spans.reserve(std::size(blocks));
     for (auto span_begin = std::begin(blocks), end = std::end(blocks); span_begin != end;)
     {
-        auto constexpr NotAdjacent = [](tr_block_index_t const lhs, tr_block_index_t const rhs)
+        auto min_rank = span_begin->rank;
+        auto span_end = span_begin;
+        for (auto next = std::next(span_begin); next != end && span_end->block + 1U == next->block; span_end = next, ++next)
         {
-            return lhs + 1U != rhs;
-        };
+            min_rank = std::min(min_rank, next->rank);
+        }
 
-        auto const span_end = std::min(std::adjacent_find(span_begin, end, NotAdjacent), std::prev(end));
-        spans.push_back({ .begin = *span_begin, .end = *span_end + 1U });
-
+        ranked_spans.push_back({ .span = { .begin = span_begin->block, .end = span_end->block + 1U }, .rank = min_rank });
         span_begin = std::next(span_end);
+    }
+
+    std::ranges::sort(ranked_spans, {}, &RankedSpan::rank);
+
+    auto spans = std::vector<tr_block_span_t>{};
+    spans.reserve(std::size(ranked_spans));
+    for (auto const& ranked_span : ranked_spans)
+    {
+        spans.push_back(ranked_span.span);
     }
 
     return spans;
@@ -79,7 +100,7 @@ std::vector<tr_block_span_t> Wishlist::next(
         return {};
     }
 
-    auto blocks = small::vector<tr_block_index_t>{};
+    auto blocks = small::vector<RankedBlock>{};
     blocks.reserve(n_wanted_blocks);
     for (auto const& candidate : candidates_)
     {
@@ -100,12 +121,16 @@ std::vector<tr_block_span_t> Wishlist::next(
 
         // walk the blocks in this piece that we don't have or not requested
         auto const n_to_add = std::min(std::size(candidate.unrequested), n_wanted_blocks - n_added);
-        std::copy_n(std::rbegin(candidate.unrequested), n_to_add, std::back_inserter(blocks));
+        auto it = std::rbegin(candidate.unrequested);
+        for (size_t i = 0U; i < n_to_add; ++i, ++it)
+        {
+            blocks.push_back({ .block = *it, .rank = std::size(blocks) });
+        }
     }
 
-    // Ensure the list of blocks are sorted
-    // The list needs to be unique as well, but that should come naturally
-    std::ranges::sort(blocks);
+    // Coalesce adjacent blocks into contiguous spans, then order the spans
+    // by the earliest wishlist position of any block they contain.
+    std::ranges::sort(blocks, {}, &RankedBlock::block);
     return make_spans(blocks);
 }
 
