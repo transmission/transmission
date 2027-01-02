@@ -32,6 +32,7 @@ protected:
         mutable std::set<tr_piece_index_t> client_wants_piece_;
         bool is_sequential_download_ = false;
         tr_piece_index_t sequential_download_from_piece_ = 0;
+        tr_bitfield sequential_edges_{ 0 };
 
         MockMediator() = default;
 
@@ -58,6 +59,11 @@ protected:
         [[nodiscard]] tr_piece_index_t sequential_download_from_piece() const override
         {
             return sequential_download_from_piece_;
+        }
+
+        [[nodiscard]] tr_bitfield sequential_edge_pieces() const override
+        {
+            return sequential_edges_;
         }
 
         [[nodiscard]] size_t count_piece_replication(tr_piece_index_t piece) const override
@@ -1496,6 +1502,68 @@ TEST_F(PeerMgrWishlistTest, settingSequentialDownloadResortsCandidates)
         EXPECT_EQ(50U, requested.count(100, 200));
         EXPECT_EQ(100U, requested.count(200, 300));
     }
+}
+
+TEST_F(PeerMgrWishlistTest, settingSequentialDownloadUpdatesCompletionPreference)
+{
+    auto mediator = MockMediator{};
+    mediator.block_span_[0] = { .begin = 0, .end = 2 };
+    mediator.block_span_[1] = { .begin = 2, .end = 4 };
+    mediator.piece_replication_ = { { 0, 1 }, { 1, 1 } };
+    mediator.client_wants_piece_ = { 0, 1 };
+    mediator.client_has_block_.insert(2);
+
+    auto wishlist = Wishlist{ mediator };
+    auto const next_block = [&wishlist]()
+    {
+        return wishlist.next(1, PeerHasAllPieces).at(0).begin;
+    };
+
+    EXPECT_EQ(3U, next_block());
+
+    mediator.is_sequential_download_ = true;
+    wishlist.on_sequential_download_changed();
+    EXPECT_EQ(0U, next_block());
+
+    mediator.is_sequential_download_ = false;
+    wishlist.on_sequential_download_changed();
+    EXPECT_EQ(3U, next_block());
+}
+
+TEST_F(PeerMgrWishlistTest, sequentialDownloadPrioritizesFileEdgesOnLiveToggle)
+{
+    auto mediator = MockMediator{};
+    mediator.block_span_[0] = { .begin = 0, .end = 1 };
+    mediator.block_span_[1] = { .begin = 1, .end = 2 };
+    mediator.block_span_[2] = { .begin = 2, .end = 3 };
+    mediator.block_span_[3] = { .begin = 3, .end = 4 };
+    mediator.piece_replication_ = { { 0, 2 }, { 1, 1 }, { 2, 2 }, { 3, 2 } };
+    mediator.piece_priority_[1] = TR_PRI_HIGH;
+    mediator.client_wants_piece_ = { 0, 1, 2, 3 };
+    mediator.sequential_edges_ = tr_bitfield{ 4 };
+    mediator.sequential_edges_.set(0);
+    mediator.sequential_edges_.set_span(2, 4);
+
+    auto wishlist = Wishlist{ mediator };
+    EXPECT_EQ(1U, wishlist.next(1, PeerHasAllPieces).at(0).begin);
+
+    mediator.is_sequential_download_ = true;
+    wishlist.on_sequential_download_changed();
+    auto const requests = wishlist.next(3, PeerHasAllPieces);
+    ASSERT_EQ(2U, requests.size());
+    EXPECT_EQ(0U, requests[0].begin);
+    EXPECT_EQ(1U, requests[0].end);
+    EXPECT_EQ(2U, requests[1].begin);
+    EXPECT_EQ(4U, requests[1].end);
+
+    // A changed file selection can remove edge priority from a still-wanted boundary piece.
+    mediator.sequential_edges_.unset(0);
+    wishlist.on_files_wanted_changed();
+    EXPECT_EQ(3U, wishlist.next(1, PeerHasAllPieces).at(0).begin);
+
+    mediator.is_sequential_download_ = false;
+    wishlist.on_sequential_download_changed();
+    EXPECT_EQ(1U, wishlist.next(1, PeerHasAllPieces).at(0).begin);
 }
 
 TEST_F(PeerMgrWishlistTest, sequentialDownloadFromPieceResortsCandidates)

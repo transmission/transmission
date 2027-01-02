@@ -36,6 +36,7 @@ public:
         [[nodiscard]] virtual bool client_wants_piece(tr_piece_index_t piece) const = 0;
         [[nodiscard]] virtual bool is_sequential_download() const = 0;
         [[nodiscard]] virtual tr_piece_index_t sequential_download_from_piece() const = 0;
+        [[nodiscard]] virtual tr_bitfield sequential_edge_pieces() const = 0;
         [[nodiscard]] virtual size_t count_piece_replication(tr_piece_index_t piece) const = 0;
         [[nodiscard]] virtual tr_block_span_t block_span(tr_piece_index_t piece) const = 0;
         [[nodiscard]] virtual tr_piece_index_t piece_count() const = 0;
@@ -46,7 +47,7 @@ public:
 private:
     struct Candidate
     {
-        Candidate(tr_piece_index_t piece_in, tr_piece_index_t salt_in, Mediator const* mediator);
+        Candidate(tr_piece_index_t piece_in, tr_piece_index_t salt_in, bool edge_priority, Mediator const* mediator);
 
         [[nodiscard]] constexpr auto operator<=>(Candidate const& that) const noexcept
         {
@@ -58,6 +59,11 @@ private:
                 {
                     return val;
                 }
+            }
+
+            if (auto const val = that.sequential_edge_priority <=> sequential_edge_priority; val != 0)
+            {
+                return val;
             }
 
             // prefer higher priority
@@ -104,6 +110,7 @@ private:
 
         tr_piece_index_t salt;
         bool is_sequential;
+        bool sequential_edge_priority;
     };
 
     using CandidateVec = std::vector<Candidate>;
@@ -348,6 +355,7 @@ private:
     // ---
 
     void recalculate_salt();
+    void refresh_sequential_edges();
 
     // ---
 
@@ -370,6 +378,7 @@ private:
     }
 
     CandidateVec candidates_;
+    tr_bitfield sequential_edges_{ 0 };
 
     tr_salt_shaker<tr_piece_index_t> salter_ = {};
 

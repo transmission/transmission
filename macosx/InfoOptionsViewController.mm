@@ -31,6 +31,7 @@ static CGFloat const kStackViewSpacing = 8.0;
 @property(nonatomic) BOOL fSet;
 
 @property(nonatomic) IBOutlet NSPopUpButton* fPriorityPopUp;
+@property(nonatomic) IBOutlet NSButton* fSequentialDownloadCheck;
 @property(nonatomic) IBOutlet NSPopUpButton* fRatioPopUp;
 @property(nonatomic) IBOutlet NSPopUpButton* fIdlePopUp;
 @property(nonatomic) IBOutlet NSButton* fUploadLimitCheck;
@@ -196,6 +197,18 @@ static CGFloat const kStackViewSpacing = 8.0;
     {
         return;
     }
+
+    BOOL const sequentialDownload = self.fTorrents.firstObject.sequentialDownload;
+    self.fSequentialDownloadCheck.state = sequentialDownload ? NSControlStateValueOn : NSControlStateValueOff;
+    for (Torrent* selectedTorrent in self.fTorrents)
+    {
+        if (selectedTorrent.sequentialDownload != sequentialDownload)
+        {
+            self.fSequentialDownloadCheck.state = NSControlStateValueMixed;
+            break;
+        }
+    }
+    self.fSequentialDownloadCheck.enabled = YES;
 
     //get bandwidth info
     NSEnumerator* enumerator = [self.fTorrents objectEnumerator];
@@ -666,6 +679,17 @@ static CGFloat const kStackViewSpacing = 8.0;
     [NSNotificationCenter.defaultCenter postNotificationName:@"UpdateOptionsNotification" object:self];
 }
 
+- (IBAction)setSequentialDownload:(NSButton*)sender
+{
+    BOOL const enabled = sender.state != NSControlStateValueOff;
+    sender.state = enabled ? NSControlStateValueOn : NSControlStateValueOff;
+
+    for (Torrent* torrent in self.fTorrents)
+    {
+        torrent.sequentialDownload = enabled;
+    }
+}
+
 - (BOOL)control:(NSControl*)control textShouldBeginEditing:(NSText*)fieldEditor
 {
     self.fInitialString = control.stringValue;
@@ -707,6 +731,9 @@ static CGFloat const kStackViewSpacing = 8.0;
 
         self.fPriorityPopUp.enabled = NO;
         [self.fPriorityPopUp selectItemAtIndex:-1];
+
+        self.fSequentialDownloadCheck.enabled = NO;
+        self.fSequentialDownloadCheck.state = NSControlStateValueOff;
 
         self.fRatioPopUp.enabled = NO;
         [self.fRatioPopUp selectItemAtIndex:-1];

@@ -459,6 +459,16 @@ static tr_torrent_rename_done_func makeRenameDoneCallback(NSDictionary* contextI
     tr_torrentUseSessionLimits(self.fHandle, use);
 }
 
+- (BOOL)sequentialDownload
+{
+    return tr_torrentGetSequentialDownload(self.fHandle);
+}
+
+- (void)setSequentialDownload:(BOOL)enabled
+{
+    tr_torrentSetSequentialDownload(self.fHandle, enabled);
+}
+
 - (void)setMaxPeerConnect:(uint16_t)count
 {
     NSParameterAssert(count > 0);

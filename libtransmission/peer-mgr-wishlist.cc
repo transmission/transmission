@@ -49,7 +49,11 @@ namespace
 }
 } // namespace
 
-Wishlist::Candidate::Candidate(tr_piece_index_t piece_in, tr_piece_index_t salt_in, Mediator const* mediator)
+Wishlist::Candidate::Candidate(
+    tr_piece_index_t piece_in,
+    tr_piece_index_t salt_in,
+    bool edge_priority,
+    Mediator const* mediator)
     : piece{ piece_in }
     , block_span{ mediator->block_span(piece_in) }
     , raw_block_span{ block_span }
@@ -57,6 +61,7 @@ Wishlist::Candidate::Candidate(tr_piece_index_t piece_in, tr_piece_index_t salt_
     , priority{ mediator->priority(piece_in) }
     , salt{ salt_in }
     , is_sequential{ mediator->is_sequential_download() }
+    , sequential_edge_priority{ edge_priority }
 {
     unrequested.reserve(block_span.end - block_span.begin);
     for (auto [begin, i] = block_span; i > begin; --i)
@@ -114,11 +119,11 @@ void Wishlist::on_got_bad_piece(tr_piece_index_t const piece)
     auto iter = find_by_piece(piece);
     if (auto const salt = get_salt(piece); iter != std::end(candidates_))
     {
-        *iter = { piece, salt, &mediator_ };
+        *iter = { piece, salt, sequential_edges_.test(piece), &mediator_ };
     }
     else
     {
-        iter = candidates_.emplace(iter, piece, salt, &mediator_);
+        iter = candidates_.emplace(iter, piece, salt, sequential_edges_.test(piece), &mediator_);
     }
 
     if (piece > 0U)
@@ -192,6 +197,7 @@ tr_piece_index_t Wishlist::get_salt(tr_piece_index_t const piece)
 
 void Wishlist::candidate_list_upkeep()
 {
+    refresh_sequential_edges();
     auto n_old_c = std::size(candidates_);
     auto const n_pieces = mediator_.piece_count();
     candidates_.reserve(n_pieces);
@@ -228,7 +234,7 @@ void Wishlist::candidate_list_upkeep()
             else
             {
                 auto const salt = get_salt(piece);
-                auto& candidate = candidates_.emplace_back(piece, salt, &mediator_);
+                auto& candidate = candidates_.emplace_back(piece, salt, sequential_edges_.test(piece), &mediator_);
 
                 if (auto& begin = candidate.block_span.begin; prev != nullptr)
                 {
@@ -292,12 +298,24 @@ void Wishlist::candidate_list_upkeep()
 
 void Wishlist::recalculate_salt()
 {
+    refresh_sequential_edges();
     for (auto& candidate : candidates_)
     {
         candidate.salt = get_salt(candidate.piece);
     }
 
     std::ranges::sort(candidates_);
+}
+
+void Wishlist::refresh_sequential_edges()
+{
+    auto const is_sequential = mediator_.is_sequential_download();
+    sequential_edges_ = is_sequential ? mediator_.sequential_edge_pieces() : tr_bitfield{ 0 };
+    for (auto& candidate : candidates_)
+    {
+        candidate.is_sequential = is_sequential;
+        candidate.sequential_edge_priority = sequential_edges_.test(candidate.piece);
+    }
 }
 
 void Wishlist::on_priority_changed()

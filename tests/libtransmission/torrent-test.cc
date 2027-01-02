@@ -145,6 +145,32 @@ TEST_F(TorrentTest, queueMoveBottom)
     }
 }
 
+TEST_F(TorrentTest, sequentialDownloadChangeRunsOnTheSessionThread)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    EXPECT_FALSE(tr_torrentGetSequentialDownload(tor));
+
+    auto const on_session_thread = std::make_shared<std::promise<bool>>();
+    auto future = on_session_thread->get_future();
+    tr_sessionSetRPCCallback(
+        session_,
+        [session = session_, id = tor->id(), on_session_thread](auto type, auto torrent_id)
+        {
+            if (type == TR_RPC_TORRENT_CHANGED && torrent_id == id)
+            {
+                on_session_thread->set_value(session->am_in_session_thread());
+            }
+            return TR_RPC_OK;
+        });
+
+    tr_torrentSetSequentialDownload(tor, true);
+
+    ASSERT_EQ(std::future_status::ready, future.wait_for(5s));
+    EXPECT_TRUE(future.get());
+    EXPECT_TRUE(tr_torrentGetSequentialDownload(tor));
+}
+
 TEST_F(TorrentTest, statAsyncCallsBackOnTheSessionThread)
 {
     auto const on_session_thread = std::make_shared<std::promise<bool>>();

@@ -745,6 +745,11 @@ bool tr_torrentSetMetainfoFromFile(tr_torrent* torrent, tr_torrent_metainfo cons
  */
 [[nodiscard]] std::string tr_torrentFindFile(tr_torrent const* tor, tr_file_index_t file_num);
 
+// --- Sequential Download
+
+bool tr_torrentGetSequentialDownload(tr_torrent const* tor);
+void tr_torrentSetSequentialDownload(tr_torrent* tor, bool enabled);
+
 // --- Torrent speed limits
 
 size_t tr_torrentGetSpeedLimit_KBps(tr_torrent const* tor, tr_direction dir);
