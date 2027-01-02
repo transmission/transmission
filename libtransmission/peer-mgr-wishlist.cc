@@ -112,6 +112,8 @@ public:
         size_t n_wanted_blocks,
         std::function<bool(tr_piece_index_t)> const& peer_has_piece);
 
+    [[nodiscard]] std::vector<tr_block_index_t> endgame_blocks() const;
+
 private:
     TR_CONSTEXPR20 void dec_replication() noexcept
     {
@@ -193,15 +195,9 @@ private:
                 break;
             }
 
+            // in descending order
             auto& unreq = it_p->unrequested;
-
-            auto it_b_end = std::end(unreq);
-            it_b_end = *std::prev(it_b_end) >= block_span.begin ? it_b_end : unreq.upper_bound(block_span.begin);
-
-            auto it_b_begin = std::begin(unreq);
-            it_b_begin = *it_b_begin < block_span.end ? it_b_begin : unreq.upper_bound(block_span.end);
-
-            unreq.erase(it_b_begin, it_b_end);
+            unreq.erase(unreq.upper_bound(block_span.end), unreq.upper_bound(block_span.begin));
 
             block = it_p->block_span.end;
 
@@ -209,8 +205,14 @@ private:
         }
     }
 
-    TR_CONSTEXPR20 void reset_block(tr_block_index_t block)
+    // offers a released block again unless we have it
+    void reset_block(tr_block_index_t const block)
     {
+        if (mediator_.client_has_block(block))
+        {
+            return;
+        }
+
         if (auto it_p = find_by_block(block); it_p != std::end(candidates_))
         {
             it_p->unrequested.insert(block);
@@ -611,6 +613,37 @@ std::vector<tr_block_span_t> Wishlist::Impl::next(
     return make_spans(blocks);
 }
 
+std::vector<tr_block_index_t> Wishlist::Impl::endgame_blocks() const
+{
+    // candidates with the most unrequested blocks are last
+    if (std::any_of(
+            std::rbegin(candidates_),
+            std::rend(candidates_),
+            [](Candidate const& candidate) { return candidate.replication != 0U && !std::empty(candidate.unrequested); }))
+    {
+        return {};
+    }
+
+    auto blocks = std::vector<tr_block_index_t>{};
+    for (auto const& candidate : candidates_)
+    {
+        if (candidate.replication == 0U)
+        {
+            continue;
+        }
+
+        // The first requester delivers a piece from its start, so race it from the end.
+        for (auto [begin, i] = candidate.block_span; i > begin; --i)
+        {
+            if (auto const block = i - 1U; !mediator_.client_has_block(block))
+            {
+                blocks.push_back(block);
+            }
+        }
+    }
+    return blocks;
+}
+
 int Wishlist::Impl::Candidate::compare(Candidate const& that) const noexcept
 {
     // prefer pieces closer to completion
@@ -648,4 +681,9 @@ std::vector<tr_block_span_t> Wishlist::next(
     std::function<bool(tr_piece_index_t)> const& peer_has_piece)
 {
     return impl_->next(n_wanted_blocks, peer_has_piece);
+}
+
+std::vector<tr_block_index_t> Wishlist::endgame_blocks() const
+{
+    return impl_->endgame_blocks();
 }

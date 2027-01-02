@@ -451,6 +451,8 @@ public:
 
     void pulse() override;
 
+    [[nodiscard]] size_t max_available_reqs() const override;
+
     void on_piece_completed(tr_piece_index_t piece) override
     {
         protocol_send_have(piece);
@@ -483,6 +485,13 @@ public:
             auto const [block_begin, block_end] = *span;
             for (auto block = block_begin; block < block_end; ++block)
             {
+                // Already requested from this peer, but offered again,
+                // e.g. because its other requester in endgame let go of it.
+                if (active_requests.test(block))
+                {
+                    continue;
+                }
+
                 // Note that requests can't cross over a piece boundary.
                 // So if a piece isn't evenly divisible by the block size,
                 // we need to split our block request info per-piece chunks.
@@ -581,9 +590,6 @@ private:
             protocol_send_reject(req);
         }
     }
-
-    // how many blocks could we request from this peer right now?
-    [[nodiscard]] size_t max_available_reqs() const;
 
     void update_desired_request_count()
     {
@@ -1712,10 +1718,13 @@ ReadResult tr_peerMsgsImpl::read_piece_data(MessageReader& payload)
         return { ReadState::Err, len };
     }
 
+    // Drop a late copy, e.g. the losing endgame duplicate, but keep reading.
+    // ReadState::Err would leave the messages buffered behind it unread until
+    // this peer sends more, which one we have stopped asking may never do.
     if (tor_.has_block(block))
     {
         logtrace(this, fmt::format("got completed block {:d} ({:d}:{:d}->{:d})", block, piece, offset, len));
-        return { ReadState::Err, len };
+        return { ReadState::Now, len };
     }
 
     if (auto const block_loc = tor_.block_loc(block); !tor_.piece_is_wanted(block_loc.piece))
@@ -1724,7 +1733,9 @@ ReadResult tr_peerMsgsImpl::read_piece_data(MessageReader& payload)
             block_loc.piece == block_last_loc.piece || !tor_.piece_is_wanted(block_last_loc.piece))
         {
             logwarn(this, fmt::format("got unwanted block {:d} ({:d}:{:d}->{:d})", block, piece, offset, len));
-            return { ReadState::Err, len };
+            // answered, so if the piece is wanted again, the block can be requested again
+            active_requests.unset(block);
+            return { ReadState::Now, len };
         }
     }
 
@@ -1762,7 +1773,7 @@ ReadResult tr_peerMsgsImpl::read_piece_data(MessageReader& payload)
 
     if (!incoming_block.has_all())
     {
-        return { ReadState::Later, len }; // we don't have the full block yet
+        return { ReadState::Now, len }; // we don't have the full block yet
     }
 
     auto block_buf = std::move(incoming_block.buf);
@@ -2159,7 +2170,8 @@ bool tr_peerMsgsImpl::is_valid_request(peer_request const& req) const
 
 size_t tr_peerMsgsImpl::max_available_reqs() const
 {
-    if (tor_.is_done() || !tor_.has_metainfo() || client_is_choked() || !client_is_interested())
+    if (is_disconnecting() || tor_.is_done() || !tor_.has_metainfo() || !tor_.client_can_download() || client_is_choked() ||
+        !client_is_interested())
     {
         return 0;
     }

@@ -9,12 +9,14 @@
 #include <condition_variable>
 #include <cstdlib> // getenv()
 #include <cstring> // strlen()
+#include <future>
 #include <iostream>
 #include <memory>
 #include <mutex> // std::once_flag()
 #include <string>
 #include <string_view>
 #include <thread>
+#include <type_traits> // std::invoke_result_t
 
 #include <event2/event.h>
 
@@ -485,6 +487,15 @@ protected:
         };
         tr_torrentVerify(tor);
         verified_cv_.wait_for(verified_lock, 20s, stop_waiting);
+    }
+
+    template<typename Func>
+    auto runInSessionThread(Func const& func)
+    {
+        auto promise = std::promise<std::invoke_result_t<Func>>{};
+        auto future = promise.get_future();
+        session_->run_in_session_thread([&promise, &func]() { promise.set_value(func()); });
+        return future.get();
     }
 
     tr_session* session_ = nullptr;
