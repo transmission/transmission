@@ -83,6 +83,9 @@ public:
         size_t n_wanted_blocks,
         std::function<bool(tr_piece_index_t)> const& peer_has_piece);
 
+    // the blocks still under way, most wanted first, if peers have no others left to request
+    [[nodiscard]] std::vector<tr_block_index_t> endgame_blocks() const;
+
 private:
     class Impl;
     std::unique_ptr<Impl> impl_;

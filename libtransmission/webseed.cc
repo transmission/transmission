@@ -247,6 +247,9 @@ public:
     void ban() override
     {
         is_banned_ = true;
+
+        // offer the blocks its tasks won't deliver to others
+        on_rejection({ 0U, tor.block_count() });
         stop();
     }
 
@@ -381,6 +384,7 @@ void tr_webseed_task::use_fetched_blocks()
         if (tor.has_block(loc_.block))
         {
             content_.drain(block_size);
+            webseed_->active_requests.unset(loc_.block);
         }
         else
         {

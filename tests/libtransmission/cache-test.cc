@@ -4,10 +4,8 @@
 // License text can be found in the licenses/ folder.
 
 #include <cstdint> // uint64_t
-#include <future>
 #include <memory>
 #include <tuple> // std::ignore
-#include <type_traits> // std::invoke_result_t
 #include <utility>
 
 #include <libtransmission/transmission.h>
@@ -31,16 +29,6 @@ class CacheTest : public SessionTest
 {
 protected:
     static auto constexpr MaxBlocks = tr_block_index_t{ 4U };
-
-    // Cache writes can stop torrents, so they must run in the session thread.
-    template<typename Func>
-    auto runInSessionThread(Func const& func)
-    {
-        auto promise = std::promise<std::invoke_result_t<Func>>{};
-        auto future = promise.get_future();
-        session_->run_in_session_thread([&promise, &func]() { promise.set_value(func()); });
-        return future.get();
-    }
 
     void SetUp() override
     {
@@ -72,6 +60,7 @@ protected:
         return tor;
     }
 
+    // Cache writes can stop torrents, so they must run in the session thread.
     [[nodiscard]] int writeBlock(tr_torrent const* const tor, tr_block_index_t const block)
     {
         return runInSessionThread(

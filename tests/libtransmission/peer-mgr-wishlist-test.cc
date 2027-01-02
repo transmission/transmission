@@ -7,6 +7,7 @@
 #include <map>
 #include <memory>
 #include <set>
+#include <vector>
 
 #define LIBTRANSMISSION_PEER_MODULE
 
@@ -331,6 +332,64 @@ TEST_F(PeerMgrWishlistTest, doesNotRequestSameBlockTwice)
     EXPECT_EQ(240U, requested.count());
     EXPECT_EQ(0U, requested.count(0, 10));
     EXPECT_EQ(240U, requested.count(10, 250));
+}
+
+TEST_F(PeerMgrWishlistTest, endgameBlocksAreThoseUnderWayOnceNoneIsLeftToRequest)
+{
+    auto mediator = MockMediator{ *this };
+
+    // setup: three pieces that we want, and we have block 1
+    mediator.block_span_[0] = { 0, 3 };
+    mediator.block_span_[1] = { 3, 5 };
+    mediator.block_span_[2] = { 5, 7 };
+    mediator.client_wants_piece_ = { 0, 1, 2 };
+    mediator.client_has_block_ = { 1 };
+    mediator.piece_priority_[1] = TR_PRI_HIGH;
+
+    // nobody has piece 2
+    mediator.piece_replication_[0] = 1;
+    mediator.piece_replication_[1] = 1;
+    mediator.piece_replication_[2] = 0;
+
+    auto const wishlist = Wishlist{ mediator };
+
+    sent_request_.emit(nullptr, nullptr, { 0, 4 });
+    EXPECT_TRUE(std::empty(wishlist.endgame_blocks()));
+
+    // most wanted piece first, and each from its end
+    sent_request_.emit(nullptr, nullptr, { 4, 5 });
+    EXPECT_EQ((std::vector<tr_block_index_t>{ 4, 3, 2, 0 }), wishlist.endgame_blocks());
+
+    got_have_.emit(nullptr, 2);
+    EXPECT_TRUE(std::empty(wishlist.endgame_blocks()));
+}
+
+TEST_F(PeerMgrWishlistTest, blockRequestedTwiceIsOfferedAgainUnlessWeHaveIt)
+{
+    auto mediator = MockMediator{ *this };
+
+    // setup: one piece that we want
+    mediator.block_span_[0] = { 0, 2 };
+    mediator.client_wants_piece_ = { 0 };
+    mediator.piece_replication_[0] = 2;
+
+    auto wishlist = Wishlist{ mediator };
+
+    // both blocks are requested from two peers
+    sent_request_.emit(nullptr, nullptr, { 0, 2 });
+    sent_request_.emit(nullptr, nullptr, { 0, 2 });
+    EXPECT_TRUE(std::empty(wishlist.next(2, PeerHasAllPieces)));
+
+    // block 0 arrives, and then one peer rejects both requests
+    got_block_.emit(nullptr, 0);
+    mediator.client_has_block_.insert(0);
+    got_reject_.emit(nullptr, nullptr, 0);
+    got_reject_.emit(nullptr, nullptr, 1);
+
+    auto const spans = wishlist.next(2, PeerHasAllPieces);
+    ASSERT_EQ(1U, std::size(spans));
+    EXPECT_EQ(1U, spans[0].begin);
+    EXPECT_EQ(2U, spans[0].end);
 }
 
 TEST_F(PeerMgrWishlistTest, sequentialDownload)
