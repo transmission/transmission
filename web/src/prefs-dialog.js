@@ -698,6 +698,8 @@ export class PrefsDialog extends EventTarget {
       'randomize-port',
       'Randomize port on launch',
     );
+    cal.check.title = 'May impact download speeds in certain cases.';
+    cal.label.title = cal.check.title;
     cal.check.dataset.key = 'peer_port_random_on_start';
     root.append(cal.root);
     const random_port_check = cal.check;
