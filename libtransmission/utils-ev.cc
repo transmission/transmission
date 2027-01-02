@@ -28,12 +28,4 @@ void EventDeleter::operator()(struct event* event) const
     }
 }
 
-void EvhttpDeleter::operator()(struct evhttp* evh) const noexcept
-{
-    if (evh != nullptr)
-    {
-        evhttp_free(evh);
-    }
-}
-
 } // namespace libtransmission::evhelpers
