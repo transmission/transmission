@@ -628,7 +628,7 @@ void gtr_open_file(std::string_view const base, std::string_view const relative_
 
 void gtr_open_file(std::string_view const filename)
 {
-    auto const filename_ustr = Glib::ustring{ filename.data(), filename.size() };
+    auto const filename_ustr = Glib::ustring{ filename.begin(), filename.end() };
     gtr_open_uri(Glib::filename_to_uri(filename_ustr).raw());
 }
 

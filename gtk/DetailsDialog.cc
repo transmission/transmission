@@ -698,7 +698,7 @@ void DetailsDialog::Impl::refreshInfo(std::vector<tr_torrent*> const& torrents)
             torrents,
             [&baseline](auto const* torrent) { return baseline == tr_torrentGetDownloadDir(torrent); });
 
-        str = is_uniform ? Glib::ustring{ baseline.data(), baseline.size() } : mixed;
+        str = is_uniform ? Glib::ustring{ baseline.begin(), baseline.end() } : mixed;
     }
 
     destination_lb_->set_text(str);
