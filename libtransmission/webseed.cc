@@ -410,12 +410,17 @@ void tr_webseed_task::use_fetched_blocks()
 
 void tr_webseed_task::on_data_received(size_t const n_bytes)
 {
-    if (n_bytes == 0 || dead)
+    if (n_bytes == 0U)
     {
         return;
     }
 
     auto const lock = session_->unique_lock();
+    if (dead)
+    {
+        return;
+    }
+
     webseed_->got_piece_data(n_bytes);
 }
 
