@@ -364,13 +364,20 @@ void handle_web_client(struct evhttp_request* req, tr_rpc_server const* server)
     }
 }
 
-void handle_rpc_from_json(struct evhttp_request* req, tr_rpc_server* server, std::string_view json)
+void handle_rpc_from_json(struct evhttp_request* req, tr_rpc_server const* const server, std::string_view const json)
 {
     tr_rpc_request_exec(
         server->session,
         json,
-        [req, server](tr_session* /*session*/, tr_variant&& content)
+        [req, server, httpd = std::weak_ptr{ server->httpd }](tr_session* /*session*/, tr_variant&& content)
         {
+            // Freeing the httpd freed req too, and server may also be gone.
+            // stop_server() and this callback both run on the session thread, so no race.
+            if (httpd.expired())
+            {
+                return;
+            }
+
             if (!content.has_value())
             {
                 evhttp_send_reply(req, HTTP_NOCONTENT, "OK", nullptr);
@@ -385,13 +392,13 @@ void handle_rpc_from_json(struct evhttp_request* req, tr_rpc_server* server, std
         });
 }
 
-void handle_rpc(struct evhttp_request* req, tr_rpc_server* server)
+void handle_rpc(struct evhttp_request* req, tr_rpc_server const* const server)
 {
     if (auto const cmd = evhttp_request_get_command(req); cmd == EVHTTP_REQ_POST)
     {
         auto* const input_buffer = evhttp_request_get_input_buffer(req);
-        auto json = std::string_view{ reinterpret_cast<char const*>(evbuffer_pullup(input_buffer, -1)),
-                                      evbuffer_get_length(input_buffer) };
+        auto const json = std::string_view{ reinterpret_cast<char const*>(evbuffer_pullup(input_buffer, -1)),
+                                            evbuffer_get_length(input_buffer) };
         handle_rpc_from_json(req, server, json);
         return;
     }
@@ -817,7 +824,7 @@ void start_server(tr_rpc_server* server)
     else
     {
         evhttp_set_gencb(httpd, handle_request, server);
-        server->httpd.reset(httpd);
+        server->httpd.reset(httpd, &evhttp_free);
 
         tr_logAddInfo(
             fmt::format(
