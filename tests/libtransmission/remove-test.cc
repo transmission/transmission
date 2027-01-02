@@ -4,6 +4,7 @@
 // License text can be found in the licenses/ folder.
 
 #include <array>
+#include <cerrno>
 #include <cstdint> // uint64_t
 #include <set>
 #include <string>
@@ -14,6 +15,7 @@
 
 #include <libtransmission/transmission.h>
 
+#include <libtransmission/error.h>
 #include <libtransmission/file.h>
 #include <libtransmission/torrent-files.h>
 #include <libtransmission/tr-strbuf.h>
@@ -166,6 +168,13 @@ protected:
         }
 
         return files;
+    }
+
+    // A top-level name this long is valid, but the tmpdir name
+    // built from it is not, so the tmpdir can't be created.
+    static auto tooLongForTmpdir()
+    {
+        return std::string(250U, 'a');
     }
 
     static auto createFiles(tr_torrent_files const& files, char const* parent)
@@ -337,5 +346,87 @@ TEST_F(RemoveTest, PreservesDirectoryHierarchyIfPossible)
     expected_tree.emplace(tr_pathbuf{ recycle_bin, "/alice_in_wonderland_librivox"sv });
     expected_tree.emplace(tr_pathbuf{ recycle_bin, "/alice_in_wonderland_librivox/history"sv });
     expected_tree.emplace(tr_pathbuf{ recycle_bin, "/alice_in_wonderland_librivox/history/files"sv });
+    EXPECT_EQ(expected_tree, getSubtreeContents(parent));
+}
+
+TEST_F(RemoveTest, RemovesInPlaceIfTmpdirCannotBeCreated)
+{
+    auto const parent = sandboxDir();
+    auto const top_name = tooLongForTmpdir();
+
+    auto files = tr_torrent_files{};
+    files.add(top_name + "/file.bin", std::size(Content));
+    files.add(top_name + "/sub/file.bin", std::size(Content));
+    files.add(top_name + "/sub/partial.bin", std::size(Content));
+    auto expected_tree = createFiles(files, parent.c_str());
+
+    // one of the torrent's files is still a partial file
+    auto const complete_file = tr_pathbuf{ parent, '/', top_name, "/sub/partial.bin"sv };
+    auto const partial_file = tr_pathbuf{ complete_file, tr_torrent_files::PartialFileSuffix };
+    EXPECT_TRUE(tr_sys_path_rename(complete_file, partial_file));
+    expected_tree.erase(std::string{ complete_file });
+    expected_tree.emplace(partial_file);
+
+    // add a junk file *inside of* the torrent's top directory.
+    auto const junk_file = tr_pathbuf{ parent, '/', top_name, '/', JunkBasename };
+    createFileWithContents(junk_file, std::data(Content), std::size(Content));
+    expected_tree.emplace(junk_file);
+
+    // add a file that's not in the torrent *next to* its top directory.
+    auto const sibling_file = tr_pathbuf{ parent, '/', NonJunkBasename };
+    createFileWithContents(sibling_file, std::data(Content), std::size(Content));
+    expected_tree.emplace(sibling_file);
+    EXPECT_EQ(expected_tree, getSubtreeContents(parent));
+
+    auto error = tr_error{};
+    files.remove(parent, top_name, tr_sys_path_remove, &error);
+    EXPECT_FALSE(error) << error;
+    expected_tree = { parent, std::string{ sibling_file } };
+    EXPECT_EQ(expected_tree, getSubtreeContents(parent));
+}
+
+TEST_F(RemoveTest, LeavesNonTorrentFilesAloneIfTmpdirCannotBeCreated)
+{
+    auto const parent = sandboxDir();
+    auto const top_name = tooLongForTmpdir();
+
+    auto files = tr_torrent_files{};
+    files.add(top_name + "/file.bin", std::size(Content));
+    files.add(top_name + "/sub/file.bin", std::size(Content));
+    auto expected_tree = createFiles(files, parent.c_str());
+
+    // add a non-junk, non-torrent file *inside of* the torrent's subfolder.
+    auto const nonjunk_file = tr_pathbuf{ parent, '/', top_name, "/sub/"sv, NonJunkBasename };
+    createFileWithContents(nonjunk_file, std::data(Content), std::size(Content));
+    expected_tree.emplace(nonjunk_file);
+    EXPECT_EQ(expected_tree, getSubtreeContents(parent));
+
+    auto error = tr_error{};
+    files.remove(parent, top_name, tr_sys_path_remove, &error);
+    EXPECT_FALSE(error) << error;
+    expected_tree = { parent, std::string{ nonjunk_file } };
+    expected_tree.emplace(tr_pathbuf{ parent, '/', top_name });
+    expected_tree.emplace(tr_pathbuf{ parent, '/', top_name, "/sub"sv });
+    EXPECT_EQ(expected_tree, getSubtreeContents(parent));
+}
+
+TEST_F(RemoveTest, ReportsRemoveErrorIfTmpdirCannotBeCreated)
+{
+    auto const parent = sandboxDir();
+    auto const top_name = tooLongForTmpdir();
+
+    auto files = tr_torrent_files{};
+    files.add(top_name + "/file.bin", std::size(Content));
+    auto const expected_tree = createFiles(files, parent.c_str());
+
+    auto const failing_remove = [](std::string_view /*filename*/, tr_error* error)
+    {
+        error->set(EACCES, "nope"sv);
+        return false;
+    };
+
+    auto error = tr_error{};
+    files.remove(parent, top_name, failing_remove, &error);
+    EXPECT_EQ(EACCES, error.code()) << error;
     EXPECT_EQ(expected_tree, getSubtreeContents(parent));
 }

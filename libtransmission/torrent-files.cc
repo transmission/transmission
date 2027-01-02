@@ -290,15 +290,51 @@ void tr_torrent_files::remove(
         return;
     }
 
+    auto const paths = std::array<std::string_view, 1>{ parent.sv() };
+
+    auto const remove_junk = [](std::string_view const filename)
+    {
+        if (is_empty_folder(filename) || is_junk_file(filename))
+        {
+            tr_sys_path_remove(filename);
+        }
+    };
+
     // try to make a tmpdir
     auto tmpdir = tr_pathbuf{ parent, '/', tmpdir_prefix, "__XXXXXX"sv };
-    if (!tr_sys_dir_create_temp(std::data(tmpdir), error))
+    if (auto tmpdir_error = tr_error{}; !tr_sys_dir_create_temp(std::data(tmpdir), &tmpdir_error))
     {
+        // No tmpdir, e.g. the disk is full or `tmpdir_prefix` is too long.
+        // Give `func` each file where it is: that needs no new directory,
+        // at the cost of the folder hierarchy in a recycle bin.
+        tr_logAddDebug(
+            fmt::format(
+                "Couldn't create '{:s}', removing files in place: {:s} ({:d})",
+                tmpdir,
+                tmpdir_error.message(),
+                tmpdir_error.code()),
+            tmpdir_prefix);
+
+        auto top_files = std::set<std::string>{ std::string{ tr_pathbuf{ parent, '/', tmpdir_prefix } } };
+        for (tr_file_index_t idx = 0, n_files = file_count(); idx < n_files; ++idx)
+        {
+            if (auto const found = find(idx, std::data(paths), std::size(paths)); found)
+            {
+                auto const subpath = found->subpath();
+                top_files.emplace(tr_pathbuf{ parent, '/', subpath.substr(0, subpath.find('/')) });
+                func(found->filename(), error);
+            }
+        }
+
+        for (auto const& filename : top_files)
+        {
+            depth_first_walk(filename, remove_junk);
+        }
+
         return;
     }
 
     // move the local data to the tmpdir
-    auto const paths = std::array<std::string_view, 1>{ parent.sv() };
     for (tr_file_index_t idx = 0, n_files = file_count(); idx < n_files; ++idx)
     {
         if (auto const found = find(idx, std::data(paths), std::size(paths)); found)
@@ -346,13 +382,6 @@ void tr_torrent_files::remove(
     // OK we've removed the local data.
     // What's left are empty folders, junk, and user-generated files.
     // Remove the first two categories and leave the third alone.
-    auto const remove_junk = [](std::string_view const filename)
-    {
-        if (is_empty_folder(filename) || is_junk_file(filename))
-        {
-            tr_sys_path_remove(filename);
-        }
-    };
     for (auto const& filename : top_files)
     {
         depth_first_walk(filename, remove_junk);
