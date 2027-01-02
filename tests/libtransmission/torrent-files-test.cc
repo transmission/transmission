@@ -7,8 +7,10 @@
 #include <cassert>
 #include <cstddef> // size_t
 #include <cstdint> // uint64_t
+#include <filesystem>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -135,6 +137,37 @@ TEST_F(TorrentFilesTest, find)
     // what about if we look for a file that does not exist
     EXPECT_TRUE(tr_sys_path_remove(partial_filename));
     EXPECT_FALSE(files.find(file_index, std::data(search_path), std::size(search_path)));
+}
+
+TEST_F(TorrentFilesTest, moveRefusesSymlinkToSource)
+{
+    static auto constexpr Contents = "hello"sv;
+    auto const old_parent = tr_pathbuf{ sandboxDir(), "/old"sv };
+    auto const new_parent = tr_pathbuf{ sandboxDir(), "/new"sv };
+    auto const old_file = tr_pathbuf{ old_parent, "/hello.txt"sv };
+    auto const new_file = tr_pathbuf{ new_parent, "/hello.txt"sv };
+    createFileWithContents(std::string{ old_file }, std::data(Contents), std::size(Contents));
+    EXPECT_TRUE(tr_sys_dir_create(new_parent, TR_SYS_DIR_CREATE_PARENTS, 0777));
+
+    // put a symlink to the source file in the destination folder
+    auto ec = std::error_code{};
+    std::filesystem::create_symlink(
+        std::filesystem::path{ std::string{ old_file } },
+        std::filesystem::path{ std::string{ new_file } },
+        ec);
+    if (ec)
+    {
+        GTEST_SKIP() << "unable to create symlink: " << ec.message();
+    }
+
+    auto files = tr_torrent_files{};
+    files.add("hello.txt", std::size(Contents));
+
+    // the move must fail instead of deleting the original
+    auto error = tr_error{};
+    EXPECT_FALSE(files.move(old_parent, new_parent, "test"sv, &error));
+    EXPECT_TRUE(error);
+    EXPECT_TRUE(tr_sys_path_exists(old_file));
 }
 
 TEST_F(TorrentFilesTest, hasAnyLocalData)

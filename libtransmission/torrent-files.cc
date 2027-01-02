@@ -224,7 +224,22 @@ bool tr_torrent_files::move(
 
         if (tr_sys_path_is_same(old_path, path))
         {
-            continue;
+            // tr_sys_path_is_same() follows symlinks, so it's also true when
+            // `path` is a symlink pointing at `old_path`. Skipping that case
+            // would let the cleanup below delete the original file and leave
+            // a dangling symlink behind, so treat it as a name collision.
+            auto const info = tr_sys_path_get_info(path, TR_SYS_PATH_NO_FOLLOW);
+            if (info && info->isFile())
+            {
+                continue; // it really is the same file
+            }
+
+            if (error != nullptr)
+            {
+                error->set(TR_ERROR_EINVAL, fmt::format("'{:s}' already exists", path.sv()));
+            }
+            err = true;
+            break;
         }
 
         tr_logAddTrace(fmt::format("Moving file #{:d} to '{:s}'", i, old_path, path), parent_name);
