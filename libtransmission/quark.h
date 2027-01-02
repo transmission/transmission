@@ -46,6 +46,7 @@ enum // NOLINT(performance-enum-size)
     TR_KEY_added_date_camel_APICOMPAT,
     TR_KEY_added_date, /* rpc, resume file */
     TR_KEY_address, /* rpc */
+    TR_KEY_allow_multiple_connections_per_ip, /* settings */
     TR_KEY_alt_speed_down_kebab_APICOMPAT,
     TR_KEY_alt_speed_enabled_kebab_APICOMPAT,
     TR_KEY_alt_speed_time_begin_kebab_APICOMPAT,

@@ -371,7 +371,9 @@ class tr_swarm
 {
 public:
     using Peers = std::vector<std::shared_ptr<tr_peerMsgs>>;
-    using Pool = small::map<tr_socket_address, std::shared_ptr<tr_peer_info>>;
+    using Pool = std::unordered_map<tr_socket_address, std::shared_ptr<tr_peer_info>>;
+    using Saddr_eq = std::equal_to<tr_socket_address>;
+    using Saddr_hash = std::hash<tr_socket_address>;
 
     class WishlistController final : public Wishlist::Mediator
     {
@@ -482,22 +484,7 @@ public:
         return tor->unique_lock();
     }
 
-    tr_swarm(tr_peerMgr* manager_in, tr_torrent* tor_in) noexcept
-        : manager{ manager_in }
-        , tor{ tor_in }
-        , tags_{ {
-              tor_in->done_.connect_scoped([this](tr_torrent*, bool) { on_torrent_done(); }),
-              tor_in->doomed_.connect_scoped([this](tr_torrent*) { on_torrent_doomed(); }),
-              tor_in->got_bad_piece_.connect_scoped([this](tr_torrent*, tr_piece_index_t p) { on_got_bad_piece(p); }),
-              tor_in->got_metainfo_.connect_scoped([this](tr_torrent*) { on_got_metainfo(); }),
-              tor_in->piece_completed_.connect_scoped([this](tr_torrent*, tr_piece_index_t p) { on_piece_completed(p); }),
-              tor_in->started_.connect_scoped([this](tr_torrent*) { on_torrent_started(); }),
-              tor_in->stopped_.connect_scoped([this](tr_torrent*) { on_torrent_stopped(); }),
-              tor_in->swarm_is_all_upload_only_.connect_scoped([this](tr_torrent* /*tor*/) { on_swarm_is_all_upload_only(); }),
-          } }
-    {
-        rebuild_webseeds();
-    }
+    tr_swarm(tr_peerMgr* manager_in, tr_torrent* tor_in) noexcept;
 
     tr_swarm(tr_swarm&&) = delete;
     tr_swarm(tr_swarm const&) = delete;
@@ -1192,6 +1179,25 @@ private:
     sigslot::scoped_connection blocklists_tag_;
 };
 
+tr_swarm::tr_swarm(tr_peerMgr* manager_in, tr_torrent* tor_in) noexcept
+    : manager{ manager_in }
+    , tor{ tor_in }
+    , connectable_pool{ 0,
+                        Saddr_hash{ !manager_in->session->settings().allow_multiple_connections_per_ip },
+                        Saddr_eq{ !manager_in->session->settings().allow_multiple_connections_per_ip } }
+    , tags_{ { tor_in->done_.connect_scoped([this](tr_torrent*, bool) { on_torrent_done(); }),
+               tor_in->doomed_.connect_scoped([this](tr_torrent*) { on_torrent_doomed(); }),
+               tor_in->got_bad_piece_.connect_scoped([this](tr_torrent*, tr_piece_index_t p) { on_got_bad_piece(p); }),
+               tor_in->got_metainfo_.connect_scoped([this](tr_torrent*) { on_got_metainfo(); }),
+               tor_in->piece_completed_.connect_scoped([this](tr_torrent*, tr_piece_index_t p) { on_piece_completed(p); }),
+               tor_in->started_.connect_scoped([this](tr_torrent*) { on_torrent_started(); }),
+               tor_in->stopped_.connect_scoped([this](tr_torrent*) { on_torrent_stopped(); }),
+               tor_in->swarm_is_all_upload_only_.connect_scoped([this](tr_torrent* /*tor*/)
+                                                                { on_swarm_is_all_upload_only(); }) } }
+{
+    rebuild_webseeds();
+}
+
 // --- tr_peer virtual functions
 
 tr_peer::tr_peer(tr_torrent const& tor)
@@ -1589,7 +1595,10 @@ void create_bit_torrent_peer(
         return false;
     }
 
-    if (result.io->is_incoming())
+    // Create new tr_peer_info for incoming connections only when we cannot
+    // get_existing_peer_info(socket_address), especially when
+    // (allow_multiple_connections_per_ip == false).
+    if (!info && result.io->is_incoming())
     {
         info = std::make_shared<tr_peer_info>(
             socket_address.address(),

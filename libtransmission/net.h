@@ -482,13 +482,25 @@ struct tr_socket_address
 };
 
 template<>
+struct std::equal_to<tr_socket_address>
+{
+public:
+    bool ignore_port = false;
+    bool operator()(tr_socket_address const& lhs, tr_socket_address const& rhs) const
+    {
+        return ignore_port ? (lhs.address() == rhs.address()) : (lhs == rhs);
+    }
+};
+
+template<>
 struct std::hash<tr_socket_address>
 {
 public:
+    bool ignore_port = false;
     std::size_t operator()(tr_socket_address const& socket_address) const noexcept
     {
         auto const& [addr, port] = socket_address;
-        return hash_combine(ip_hash(addr), PortHasher(port.host()));
+        return ignore_port ? ip_hash(addr) : hash_combine(ip_hash(addr), PortHasher(port.host()));
     }
 
 private:
