@@ -728,7 +728,7 @@
     <string>Open &amp;URL…</string>
    </property>
    <property name="shortcut">
-    <string notr="true">Ctrl+U</string>
+    <string notr="true">Ctrl+L</string>
    </property>
   </action>
   <action name="action_Donate">

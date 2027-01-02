@@ -17,7 +17,7 @@
           <attribute name="action">win.open-torrent-from-url</attribute>
           <attribute name="icon">document-open</attribute>
           <attribute name="label" translatable="yes">Open _URL…</attribute>
-          <attribute name="accel">&lt;control&gt;U</attribute>
+          <attribute name="accel">&lt;control&gt;L</attribute>
           <attribute name="tooltip" translatable="yes">Open URL…</attribute>
         </item>
         <item>
