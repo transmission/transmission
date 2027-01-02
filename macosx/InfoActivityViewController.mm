@@ -67,6 +67,21 @@ static CGFloat const kStackViewVerticalSpacing = 8.0;
 - (void)awakeFromNib
 {
     [super awakeFromNib];
+    self.fStateField.cell.accessibilityLabel = NSLocalizedString(@"State", "InfoActivityViewController -> accessibility");
+    self.fProgressField.cell.accessibilityLabel = NSLocalizedString(@"Progress", "InfoActivityViewController -> accessibility");
+    self.fDateAddedField.cell.accessibilityLabel = NSLocalizedString(@"Added", "InfoActivityViewController -> accessibility");
+    self.fDateCompletedField.cell.accessibilityLabel = NSLocalizedString(@"Completed", "InfoActivityViewController -> accessibility");
+    self.fDateActivityField.cell.accessibilityLabel = NSLocalizedString(@"Last activity", "InfoActivityViewController -> accessibility");
+    self.fDownloadedTotalField.cell.accessibilityLabel = NSLocalizedString(@"Downloaded", "InfoActivityViewController -> accessibility");
+    self.fUploadedTotalField.cell.accessibilityLabel = NSLocalizedString(@"Uploaded", "InfoActivityViewController -> accessibility");
+    self.fHaveField.cell.accessibilityLabel = NSLocalizedString(@"Have", "InfoActivityViewController -> accessibility");
+    self.fFailedHashField.cell.accessibilityLabel = NSLocalizedString(@"Failed download", "InfoActivityViewController -> accessibility");
+    self.fRatioField.cell.accessibilityLabel = NSLocalizedString(@"Ratio", "InfoActivityViewController -> accessibility");
+    self.fDownloadTimeField.cell.accessibilityLabel = NSLocalizedString(@"Downloading time", "InfoActivityViewController -> accessibility");
+    self.fSeedTimeField.cell.accessibilityLabel = NSLocalizedString(@"Seeding time", "InfoActivityViewController -> accessibility");
+    self.fErrorMessageView.accessibilityLabel = NSLocalizedString(@"Error", "InfoActivityViewController -> accessibility");
+    self.fPiecesControl.cell.accessibilityLabel = NSLocalizedString(@"Pieces", "InfoActivityViewController -> accessibility");
+
     [self checkWindowSize];
 }
 
@@ -257,6 +272,10 @@ static CGFloat const kStackViewVerticalSpacing = 8.0;
 
 - (void)setPiecesView:(id)sender
 {
+    if (!self.fPiecesControl.enabled || !self.fPiecesView.torrent)
+    {
+        return;
+    }
     BOOL const availability = [sender selectedSegment] == PiecesControlSegmentAvailable;
     [NSUserDefaults.standardUserDefaults setBool:availability forKey:@"PiecesViewShowAvailability"];
     [self updatePiecesView:nil];
@@ -266,8 +285,7 @@ static CGFloat const kStackViewVerticalSpacing = 8.0;
 {
     BOOL const piecesAvailableSegment = [NSUserDefaults.standardUserDefaults boolForKey:@"PiecesViewShowAvailability"];
 
-    [self.fPiecesControl setSelected:piecesAvailableSegment forSegment:PiecesControlSegmentAvailable];
-    [self.fPiecesControl setSelected:!piecesAvailableSegment forSegment:PiecesControlSegmentProgress];
+    self.fPiecesControl.selectedSegment = piecesAvailableSegment ? PiecesControlSegmentAvailable : PiecesControlSegmentProgress;
 
     [self.fPiecesView updateView];
 }
@@ -305,22 +323,19 @@ static CGFloat const kStackViewVerticalSpacing = 8.0;
 
         self.fDownloadTimeField.stringValue = @"";
         self.fSeedTimeField.stringValue = @"";
+    }
 
-        [self.fPiecesControl setSelected:NO forSegment:PiecesControlSegmentAvailable];
-        [self.fPiecesControl setSelected:NO forSegment:PiecesControlSegmentProgress];
-        self.fPiecesControl.enabled = NO;
-        self.fPiecesView.torrent = nil;
+    Torrent* torrent = count == 1 ? self.fTorrents.firstObject : nil;
+    self.fPiecesView.torrent = torrent;
+    self.fPiecesControl.enabled = self.fPiecesView.torrent != nil;
+    if (self.fPiecesControl.enabled)
+    {
+        BOOL const showAvailability = [NSUserDefaults.standardUserDefaults boolForKey:@"PiecesViewShowAvailability"];
+        self.fPiecesControl.selectedSegment = showAvailability ? PiecesControlSegmentAvailable : PiecesControlSegmentProgress;
     }
     else
     {
-        Torrent* torrent = self.fTorrents[0];
-
-        BOOL const piecesAvailableSegment = [NSUserDefaults.standardUserDefaults boolForKey:@"PiecesViewShowAvailability"];
-        [self.fPiecesControl setSelected:piecesAvailableSegment forSegment:PiecesControlSegmentAvailable];
-        [self.fPiecesControl setSelected:!piecesAvailableSegment forSegment:PiecesControlSegmentProgress];
-        self.fPiecesControl.enabled = YES;
-
-        self.fPiecesView.torrent = torrent;
+        self.fPiecesControl.selectedSegment = -1;
     }
 
     self.fSet = YES;

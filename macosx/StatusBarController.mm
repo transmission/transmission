@@ -56,6 +56,11 @@ typedef NS_ENUM(NSUInteger, StatusTag) {
 - (void)awakeFromNib
 {
     [super awakeFromNib];
+    self.fTotalDLImageView.cell.accessibilityElement = NO;
+    self.fTotalULImageView.cell.accessibilityElement = NO;
+    self.fTotalDLField.cell.accessibilityLabel = NSLocalizedString(@"Download speed", "Status Bar -> accessibility");
+    self.fTotalULField.cell.accessibilityLabel = NSLocalizedString(@"Upload speed", "Status Bar -> accessibility");
+
     //localize menu items
     [self.fStatusButton.menu itemWithTag:StatusTagTotalRatio].title = NSLocalizedString(@"Total Ratio", "Status Bar -> status menu");
     [self.fStatusButton.menu itemWithTag:StatusTagSessionRatio].title = NSLocalizedString(@"Session Ratio", "Status Bar -> status menu");

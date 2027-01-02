@@ -88,6 +88,16 @@ typedef NS_ENUM(NSUInteger, PopupPriority) {
 - (void)awakeFromNib
 {
     [super awakeFromNib];
+    self.fGroupPopUp.cell.accessibilityLabel = NSLocalizedString(@"Group", "AddWindowController -> accessibility");
+    self.fPriorityPopUp.cell.accessibilityLabel = NSLocalizedString(@"Priority", "AddWindowController -> accessibility");
+    self.fLocationField.cell.accessibilityLabel = NSLocalizedString(@"Download location", "AddWindowController -> accessibility");
+    self.fFileFilterField.cell.accessibilityLabel = NSLocalizedString(@"Filter files", "AddWindowController -> accessibility");
+    self.fCheckAllButton.cell.accessibilityLabel = NSLocalizedString(@"Download all files", "AddWindowController -> accessibility");
+    self.fUncheckAllButton.cell.accessibilityLabel = NSLocalizedString(@"Skip all files", "AddWindowController -> accessibility");
+    self.fVerifyIndicator.accessibilityLabel = NSLocalizedString(@"Verifying local data", "AddWindowController -> accessibility");
+    self.fLocationImageView.cell.accessibilityElement = NO;
+    self.fIconView.cell.accessibilityElement = NO;
+
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(updateCheckButtons:) name:@"TorrentFileCheckChange"
                                              object:self.torrent];
 

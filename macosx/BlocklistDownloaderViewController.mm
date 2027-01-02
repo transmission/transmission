@@ -33,6 +33,8 @@ static BlocklistDownloaderViewController* fBLViewController = nil;
 - (void)awakeFromNib
 {
     [super awakeFromNib];
+    self.fProgressBar.accessibilityLabel = NSLocalizedString(@"Updating blocklist", "BlocklistDownloaderViewController -> accessibility");
+
     self.fButton.title = NSLocalizedString(@"Cancel", "Blocklist -> cancel button");
 
     CGFloat const oldWidth = NSWidth(self.fButton.frame);

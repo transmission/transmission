@@ -10,8 +10,8 @@
 {
     [super setBackgroundStyle:backgroundStyle];
 
-    __auto_type isEmphasized = backgroundStyle == NSBackgroundStyleEmphasized;
-    self.fGroupTitleField.textColor = isEmphasized ? NSColor.labelColor : NSColor.secondaryLabelColor;
+    self.fGroupTitleField.textColor = backgroundStyle == NSBackgroundStyleEmphasized ? NSColor.alternateSelectedControlTextColor :
+                                                                                       NSColor.labelColor;
 }
 
 @end

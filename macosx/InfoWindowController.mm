@@ -71,6 +71,9 @@ typedef NS_ENUM(NSUInteger, TabTag) {
 - (void)awakeFromNib
 {
     [super awakeFromNib];
+    self.fImageView.cell.accessibilityElement = NO;
+    self.fTabs.cell.accessibilityLabel = NSLocalizedString(@"Inspector", "Inspector toolbar item -> label");
+
     self.fNoneSelectedField.stringValue = NSLocalizedString(@"No Torrents Selected", "Inspector -> selected torrents");
 
     //window location and size

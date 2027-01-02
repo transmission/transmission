@@ -58,6 +58,10 @@ static NSUInteger const kMaxQueueLength = 10000U;
 - (void)awakeFromNib
 {
     [super awakeFromNib];
+    self.fMessageTable.accessibilityLabel = NSLocalizedString(@"Messages", "MessageWindowController -> accessibility");
+    self.fFilterField.cell.accessibilityLabel = NSLocalizedString(@"Filter messages", "MessageWindowController -> accessibility");
+    self.fLevelButton.cell.accessibilityLabel = NSLocalizedString(@"Message level", "MessageWindowController -> accessibility");
+
     NSWindow* window = self.window;
     window.frameAutosaveName = @"MessageWindowFrame";
     [window setFrameUsingName:@"MessageWindowFrame"];
@@ -88,6 +92,7 @@ static NSUInteger const kMaxQueueLength = 10000U;
     [self.fLevelButton sizeToFit];
 
     //set table column text
+    [self.fMessageTable tableColumnWithIdentifier:@"Level"].headerCell.accessibilityLabel = self.fLevelButton.cell.accessibilityLabel;
     [self.fMessageTable tableColumnWithIdentifier:@"Date"].headerCell.title = NSLocalizedString(@"Date", "Message window -> table column");
     [self.fMessageTable tableColumnWithIdentifier:@"Name"].headerCell.title = NSLocalizedString(@"Process", "Message window -> table column");
     [self.fMessageTable tableColumnWithIdentifier:@"Message"].headerCell.title = NSLocalizedString(@"Message", "Message window -> table column");
@@ -190,8 +195,37 @@ static NSUInteger const kMaxQueueLength = 10000U;
     [self updateLog];
 }
 
++ (NSString*)labelForLevel:(NSInteger)level
+{
+    switch (level)
+    {
+    case TR_LOG_CRITICAL:
+        return NSLocalizedString(@"Critical", "Message window -> level");
+    case TR_LOG_ERROR:
+        return NSLocalizedString(@"Error", "Message window -> level");
+    case TR_LOG_WARN:
+        return NSLocalizedString(@"Warning", "Message window -> level");
+    case TR_LOG_INFO:
+        return NSLocalizedString(@"Info", "Message window -> level");
+    case TR_LOG_DEBUG:
+        return NSLocalizedString(@"Debug", "Message window -> level");
+    case TR_LOG_TRACE:
+        return NSLocalizedString(@"Trace", "Message window -> level");
+    default:
+        NSAssert1(NO, @"Unknown message log level: %ld", level);
+        return @"?";
+    }
+}
+
 + (NSImage*)iconForLevel:(NSInteger)level
 {
+    static NSMutableDictionary<NSNumber*, NSImage*>* icons = [NSMutableDictionary dictionary];
+    NSImage* icon = icons[@(level)];
+    if (icon)
+    {
+        return icon;
+    }
+
     NSColor* color;
     switch (level)
     {
@@ -221,15 +255,9 @@ static NSUInteger const kMaxQueueLength = 10000U;
         return nil;
     }
 
-    // cache dictionary
-    static NSMutableDictionary<NSColor*, NSImage*>* icons = [NSMutableDictionary dictionary];
-    NSImage* icon;
-    if ((icon = icons[color]))
-    {
-        return icon;
-    }
     icon = [NSImage discIconWithColor:color insetFactor:0.5];
-    icons[color] = icon;
+    icon.accessibilityDescription = [self labelForLevel:level];
+    icons[@(level)] = icon;
     return icon;
 }
 
@@ -573,32 +601,10 @@ static NSUInteger const kMaxQueueLength = 10000U;
 
 - (NSString*)stringForMessage:(NSDictionary*)message
 {
-    NSString* levelString;
-    NSInteger const level = [message[@"Level"] integerValue];
-    switch (level)
-    {
-    case TR_LOG_ERROR:
-        levelString = NSLocalizedString(@"Error", "Message window -> level");
-        break;
-    case TR_LOG_WARN:
-        levelString = NSLocalizedString(@"Warning", "Message window -> level");
-        break;
-    case TR_LOG_INFO:
-        levelString = NSLocalizedString(@"Info", "Message window -> level");
-        break;
-    case TR_LOG_DEBUG:
-        levelString = NSLocalizedString(@"Debug", "Message window -> level");
-        break;
-    case TR_LOG_TRACE:
-        levelString = NSLocalizedString(@"Trace", "Message window -> level");
-        break;
-    default:
-        NSAssert1(NO, @"Unknown message log level: %ld", level);
-        levelString = @"?";
-    }
+    NSString* levelString = [self.class labelForLevel:[message[@"Level"] integerValue]];
 
     return [NSString
-        stringWithFormat:@"%@ %@ [%@] %@: %@", message[@"Date"], message[@"File"], levelString, message[@"Name"], message[@"Message"], nil];
+        stringWithFormat:@"%@ %@ [%@] %@: %@", message[@"Date"], message[@"File"], levelString, message[@"Name"], message[@"Message"]];
 }
 
 @end

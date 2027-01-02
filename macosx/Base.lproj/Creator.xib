@@ -12,6 +12,7 @@
                 <outlet property="fIconView" destination="8" id="65"/>
                 <outlet property="fLocationField" destination="20" id="30"/>
                 <outlet property="fNameField" destination="9" id="31"/>
+                <outlet property="fLocationImageView" destination="21" id="f0c-CN-7G1"/>
                 <outlet property="fOpenCheck" destination="63" id="64"/>
                 <outlet property="fPieceSizeStepper" destination="bbO-nc-7cI" id="1nJ-9M-qff"/>
                 <outlet property="fPiecesField" destination="26" id="32"/>
@@ -245,7 +246,7 @@ Gw
                         <rect key="frame" x="176" y="195" width="229" height="14"/>
                         <textFieldCell key="cell" controlSize="small" lineBreakMode="truncatingTail" sendsActionOnEndEditing="YES" alignment="left" title="Each tracker will be placed into its own tier" id="108">
                             <font key="font" metaFont="smallSystem"/>
-                            <color key="textColor" name="disabledControlTextColor" catalog="System" colorSpace="catalog"/>
+                            <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
                             <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
                         </textFieldCell>
                     </textField>

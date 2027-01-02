@@ -19,6 +19,7 @@ typedef NS_ENUM(NSUInteger, PopupPriority) {
 
 @property(nonatomic) IBOutlet NSImageView* fLocationImageView;
 @property(nonatomic) IBOutlet NSTextField* fNameField;
+@property(nonatomic) IBOutlet NSImageView* fMagnetImageView;
 @property(nonatomic) IBOutlet NSTextField* fLocationField;
 @property(nonatomic) IBOutlet NSButton* fStartCheck;
 @property(nonatomic) IBOutlet NSPopUpButton* fGroupPopUp;
@@ -53,6 +54,13 @@ typedef NS_ENUM(NSUInteger, PopupPriority) {
 - (void)awakeFromNib
 {
     [super awakeFromNib];
+    self.fMagnetImageView.cell.accessibilityElement = NO;
+
+    self.fGroupPopUp.cell.accessibilityLabel = NSLocalizedString(@"Group", "AddMagnetWindowController -> accessibility");
+    self.fPriorityPopUp.cell.accessibilityLabel = NSLocalizedString(@"Priority", "AddMagnetWindowController -> accessibility");
+    self.fLocationField.cell.accessibilityLabel = NSLocalizedString(@"Download location", "AddMagnetWindowController -> accessibility");
+    self.fLocationImageView.cell.accessibilityElement = NO;
+
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(updateGroupMenu:) name:@"UpdateGroups" object:nil];
 
     NSString* name = self.torrent.name;

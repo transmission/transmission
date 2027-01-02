@@ -70,6 +70,30 @@ static NSMutableSet* fTrackerIconLoading;
     return copy;
 }
 
+- (NSAccessibilityRole)accessibilityRole
+{
+    return NSAccessibilityStaticTextRole;
+}
+
+- (NSString*)accessibilityValue
+{
+    TrackerNode* node = self.objectValue;
+    if (![node isKindOfClass:TrackerNode.class])
+    {
+        return nil;
+    }
+
+    return [@[
+        node.host,
+        node.lastAnnounceStatusString,
+        node.nextAnnounceStatusString ?: NSLocalizedString(@"N/A", "tracker peer stat"),
+        node.lastScrapeStatusString,
+        [NSString stringWithFormat:@"%@: %@", NSLocalizedString(@"Seeders", "tracker peer stat"), [self stringForCount:node.totalSeeders]],
+        [NSString stringWithFormat:@"%@: %@", NSLocalizedString(@"Leechers", "tracker peer stat"), [self stringForCount:node.totalLeechers]],
+        [NSString stringWithFormat:@"%@: %@", NSLocalizedString(@"Downloaded", "tracker peer stat"), [self stringForCount:node.totalDownloaded]],
+    ] componentsJoinedByString:@", "];
+}
+
 - (void)drawWithFrame:(NSRect)cellFrame inView:(NSView*)controlView
 {
     //icon
@@ -82,12 +106,12 @@ static NSMutableSet* fTrackerIconLoading;
     NSColor *nameColor, *statusColor;
     if (self.backgroundStyle == NSBackgroundStyleEmphasized)
     {
-        nameColor = statusColor = NSColor.whiteColor;
+        nameColor = statusColor = NSColor.alternateSelectedControlTextColor;
     }
     else
     {
         nameColor = NSColor.labelColor;
-        statusColor = NSColor.secondaryLabelColor;
+        statusColor = NSColor.labelColor;
     }
 
     self.fNameAttributes[NSForegroundColorAttributeName] = nameColor;
@@ -299,11 +323,14 @@ static NSMutableSet* fTrackerIconLoading;
     return [[NSAttributedString alloc] initWithString:statusString attributes:self.fStatusAttributes];
 }
 
+- (NSString*)stringForCount:(NSInteger)count
+{
+    return count != -1 ? [NSString localizedStringWithFormat:@"%ld", count] : NSLocalizedString(@"N/A", "tracker peer stat");
+}
+
 - (NSAttributedString*)attributedCount:(NSInteger)count
 {
-    NSString* countString = count != -1 ? [NSString localizedStringWithFormat:@"%ld", count] :
-                                          NSLocalizedString(@"N/A", "tracker peer stat");
-    return [[NSAttributedString alloc] initWithString:countString attributes:self.fStatusAttributes];
+    return [self attributedStatusWithString:[self stringForCount:count]];
 }
 
 @end

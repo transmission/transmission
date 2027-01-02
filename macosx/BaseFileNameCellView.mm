@@ -5,6 +5,7 @@
 #include <libtransmission/transmission.h>
 
 #import "BaseFileNameCellView.h"
+#import "Utils.h"
 #import "FileListNode.h"
 #import "Torrent.h"
 #import "NSStringAdditions.h"
@@ -33,6 +34,7 @@ static CGFloat const kPaddingBetweenNameAndFolderStatus = 4.0;
         // Create icon view
         NSImageView* iconView = [[NSImageView alloc] initWithFrame:NSZeroRect];
         iconView.translatesAutoresizingMaskIntoConstraints = NO;
+        iconView.cell.accessibilityElement = NO;
         iconView.imageScaling = NSImageScaleProportionallyDown;
         [self addSubview:iconView];
         _iconView = iconView;
@@ -58,7 +60,6 @@ static CGFloat const kPaddingBetweenNameAndFolderStatus = 4.0;
         statusField.bordered = NO;
         statusField.backgroundColor = NSColor.clearColor;
         statusField.font = [NSFont messageFontOfSize:9.0];
-        statusField.textColor = NSColor.secondaryLabelColor;
         statusField.lineBreakMode = NSLineBreakByTruncatingTail;
         [self addSubview:statusField];
         _statusField = statusField;
@@ -93,6 +94,8 @@ static CGFloat const kPaddingBetweenNameAndFolderStatus = 4.0;
 
     // Update name
     self.nameField.stringValue = node.name;
+    self.nameField.cell.accessibilityLabel = node.isFolder ? NSLocalizedString(@"Folder", "Files -> accessibility") :
+                                                             NSLocalizedString(@"File", "Files -> accessibility");
 
     // Update status
     Torrent* torrent = node.torrent;
@@ -147,18 +150,15 @@ static CGFloat const kPaddingBetweenNameAndFolderStatus = 4.0;
 
     if (self.backgroundStyle == NSBackgroundStyleEmphasized)
     {
-        self.nameField.textColor = NSColor.whiteColor;
-        self.statusField.textColor = NSColor.whiteColor;
-    }
-    else if ([torrent checkForFiles:node.indexes] == NSControlStateValueOff)
-    {
-        self.nameField.textColor = NSColor.disabledControlTextColor;
-        self.statusField.textColor = NSColor.disabledControlTextColor;
+        self.nameField.textColor = NSColor.alternateSelectedControlTextColor;
+        self.statusField.textColor = NSColor.alternateSelectedControlTextColor;
     }
     else
     {
-        self.nameField.textColor = NSColor.controlTextColor;
-        self.statusField.textColor = NSColor.secondaryLabelColor;
+        BOOL const skipped = [torrent checkForFiles:node.indexes] == NSControlStateValueOff;
+        NSColor* color = skipped ? secondaryLabelColorForSmallText() : NSColor.labelColor;
+        self.nameField.textColor = color;
+        self.statusField.textColor = color;
     }
 }
 

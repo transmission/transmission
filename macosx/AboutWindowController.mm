@@ -34,6 +34,9 @@ static AboutWindowController* fAboutBoxInstance = nil;
 - (void)awakeFromNib
 {
     [super awakeFromNib];
+    self.fTextView.accessibilityLabel = NSLocalizedString(@"Credits", "AboutWindowController -> accessibility");
+    self.fLicenseView.accessibilityLabel = NSLocalizedString(@"License", "AboutWindowController -> accessibility");
+
     self.fVersionField.stringValue = @(LONG_VERSION_STRING);
 
     self.fCopyrightField.stringValue = [NSBundle.mainBundle localizedStringForKey:@"NSHumanReadableCopyright" value:nil

@@ -36,6 +36,13 @@
 - (void)awakeFromNib
 {
     [super awakeFromNib];
+    self.fUploadLimitField.cell.accessibilityLabel = NSLocalizedString(@"Global upload limit in KB/s", "GlobalOptionsPopoverViewController -> accessibility");
+    self.fDownloadLimitField.cell.accessibilityLabel = NSLocalizedString(@"Global download limit in KB/s", "GlobalOptionsPopoverViewController -> accessibility");
+    self.fRatioStopField.cell.accessibilityLabel = NSLocalizedString(@"Stop seeding at ratio", "GlobalOptionsPopoverViewController -> accessibility");
+    self.fIdleStopField.cell.accessibilityLabel = NSLocalizedString(
+        @"Stop seeding after inactivity in minutes",
+        "GlobalOptionsPopoverViewController -> accessibility");
+
     self.fUploadLimitField.integerValue = [self.fDefaults integerForKey:@"UploadLimit"];
     self.fDownloadLimitField.integerValue = [self.fDefaults integerForKey:@"DownloadLimit"];
 

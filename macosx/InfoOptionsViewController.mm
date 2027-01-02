@@ -76,6 +76,15 @@ static CGFloat const kStackViewSpacing = 8.0;
 - (void)awakeFromNib
 {
     [super awakeFromNib];
+    self.fUploadLimitField.cell.accessibilityLabel = NSLocalizedString(@"Upload limit in KB/s", "InfoOptionsViewController -> accessibility");
+    self.fDownloadLimitField.cell.accessibilityLabel = NSLocalizedString(@"Download limit in KB/s", "InfoOptionsViewController -> accessibility");
+    self.fPriorityPopUp.cell.accessibilityLabel = NSLocalizedString(@"Priority", "InfoOptionsViewController -> accessibility");
+    self.fRatioPopUp.cell.accessibilityLabel = NSLocalizedString(@"Seeding ratio limit", "InfoOptionsViewController -> accessibility");
+    self.fIdlePopUp.cell.accessibilityLabel = NSLocalizedString(@"Idle seeding limit", "InfoOptionsViewController -> accessibility");
+    self.fRatioLimitField.cell.accessibilityLabel = NSLocalizedString(@"Stop seeding at ratio", "InfoOptionsViewController -> accessibility");
+    self.fIdleLimitField.cell.accessibilityLabel = NSLocalizedString(@"Stop seeding after inactivity in minutes", "InfoOptionsViewController -> accessibility");
+    self.fPeersConnectField.cell.accessibilityLabel = NSLocalizedString(@"Maximum peer connections", "InfoOptionsViewController -> accessibility");
+
     [self checkWindowSize];
 
     [self setGlobalLabels];

@@ -10,6 +10,7 @@
 #import "InfoOptionsViewController.h"
 #import "NSStringAdditions.h"
 #import "Torrent.h"
+#import "Utils.h"
 #import "TorrentCell.h"
 #import "SmallTorrentCell.h"
 #import "GroupCell.h"
@@ -114,6 +115,8 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
 - (void)awakeFromNib
 {
     [super awakeFromNib];
+    self.accessibilityLabel = NSLocalizedString(@"Transfers", "Torrent table -> accessibility");
+
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(refreshTorrentTable) name:@"RefreshTorrentTable"
                                              object:nil];
 }
@@ -258,24 +261,10 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
                 torrent.shortStatusString :
                 torrent.remainingTimeString;
 
-            if (self.fHoverEventDict)
-            {
-                NSInteger row = [self rowForItem:item];
-                NSInteger hoverRow = [self.fHoverEventDict[@"row"] integerValue];
-
-                if (row == hoverRow)
-                {
-                    torrentCell.fTorrentStatusField.hidden = YES;
-                    torrentCell.fControlButton.hidden = NO;
-                    torrentCell.fRevealButton.hidden = NO;
-                }
-            }
-            else
-            {
-                torrentCell.fTorrentStatusField.hidden = NO;
-                torrentCell.fControlButton.hidden = YES;
-                torrentCell.fRevealButton.hidden = YES;
-            }
+            BOOL const hovered = self.fHoverEventDict && [self rowForItem:item] == [self.fHoverEventDict[@"row"] integerValue];
+            torrentCell.fTorrentStatusField.hidden = hovered;
+            torrentCell.fControlButton.hidden = !hovered;
+            torrentCell.fRevealButton.hidden = !hovered;
         }
         else
         {
@@ -321,7 +310,10 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
                     status = self.fHoverEventDict[@"string"];
                 }
             }
-            torrentCell.fTorrentStatusField.stringValue = status ?: torrent.statusString;
+            // The mouse hint replaces the visible text, but the transfer status is still relevant to VoiceOver.
+            NSString* transferStatus = torrent.statusString;
+            torrentCell.fTorrentStatusField.stringValue = status ?: transferStatus;
+            torrentCell.fTorrentStatusField.cell.accessibilityValue = transferStatus;
         }
 
         torrentCell.fTorrentTableView = self;
@@ -331,7 +323,9 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
 
         torrentCell.fTorrentTitleField.stringValue = torrent.name;
 
+        torrentCell.fActionButton.target = self;
         torrentCell.fActionButton.action = @selector(displayTorrentActionPopover:);
+        torrentCell.fActionButton.cell.accessibilityLabel = NSLocalizedString(@"Change transfer settings", "Torrent Table -> tooltip");
 
         NSInteger const groupValue = torrent.groupValue;
         NSImage* groupImage;
@@ -345,9 +339,24 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
         }
 
         torrentCell.fGroupIndicatorView.image = groupImage;
+        torrentCell.fGroupIndicatorView.cell.accessibilityElement = groupImage != nil;
+        torrentCell.fGroupIndicatorView.cell.accessibilityLabel = groupImage ? [GroupsController.groups nameForIndex:groupValue] : nil;
+        torrentCell.fIconView.cell.accessibilityElement = NO;
+        torrentCell.fTorrentPriorityView.cell.accessibilityElement = torrent.priority != TR_PRI_NORMAL;
+        if (torrent.priority != TR_PRI_NORMAL)
+        {
+            torrentCell.fTorrentPriorityView.cell.accessibilityLabel = torrent.priority == TR_PRI_HIGH ?
+                NSLocalizedString(@"High Priority", "files tab -> tooltip") :
+                NSLocalizedString(@"Low Priority", "files tab -> tooltip");
+        }
+
+        torrentCell.fControlButton.target = self;
+        torrentCell.fRevealButton.target = self;
 
         torrentCell.fControlButton.action = @selector(toggleControlForTorrent:);
         torrentCell.fRevealButton.action = @selector(revealTorrentFile:);
+        torrentCell.fControlButton.cell.accessibilityLabel = [self controlLabelForTorrent:torrent alternate:NO];
+        torrentCell.fRevealButton.cell.accessibilityLabel = NSLocalizedString(@"Show the data file in Finder", "Torrent cell -> button info");
 
         // redraw buttons
         torrentCell.fControlButton.needsDisplay = YES;
@@ -370,12 +379,16 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
                                                  NSLocalizedString(@"No Group", "Group table row");
 
         groupCell.fGroupTitleField.stringValue = groupName;
+        groupCell.fGroupIndicatorView.cell.accessibilityElement = NO;
+        groupCell.fGroupDownloadView.cell.accessibilityElement = NO;
+        groupCell.fGroupUploadAndRatioView.cell.accessibilityElement = NO;
 
         groupCell.fGroupDownloadField.stringValue = [NSString stringForSpeed:group.downloadRate];
         groupCell.fGroupDownloadView.image = [NSImage imageNamed:@"DownArrowGroupTemplate"];
 
         NSString* tooltipDownload = NSLocalizedString(@"Download speed", "Torrent table -> group row -> tooltip");
         groupCell.fGroupDownloadField.toolTip = tooltipDownload;
+        groupCell.fGroupDownloadField.cell.accessibilityLabel = tooltipDownload;
         groupCell.fGroupDownloadView.toolTip = tooltipDownload;
 
         BOOL displayGroupRowRatio = [self.fDefaults boolForKey:@"DisplayGroupRowRatio"];
@@ -385,23 +398,23 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
         if (displayGroupRowRatio)
         {
             groupCell.fGroupUploadAndRatioView.image = [NSImage imageNamed:@"YingYangGroupTemplate"];
-            groupCell.fGroupUploadAndRatioView.image.accessibilityDescription = NSLocalizedString(@"Ratio", "Torrent -> status image");
 
             groupCell.fGroupUploadAndRatioField.stringValue = [NSString stringForRatio:group.ratio];
 
             NSString* tooltipRatio = NSLocalizedString(@"Ratio", "Torrent table -> group row -> tooltip");
             groupCell.fGroupUploadAndRatioField.toolTip = tooltipRatio;
+            groupCell.fGroupUploadAndRatioField.cell.accessibilityLabel = tooltipRatio;
             groupCell.fGroupUploadAndRatioView.toolTip = tooltipRatio;
         }
         else
         {
             groupCell.fGroupUploadAndRatioView.image = [NSImage imageNamed:@"UpArrowGroupTemplate"];
-            groupCell.fGroupUploadAndRatioView.image.accessibilityDescription = NSLocalizedString(@"UL", "Torrent -> status image");
 
             groupCell.fGroupUploadAndRatioField.stringValue = [NSString stringForSpeed:group.uploadRate];
 
             NSString* tooltipUpload = NSLocalizedString(@"Upload speed", "Torrent table -> group row -> tooltip");
             groupCell.fGroupUploadAndRatioField.toolTip = tooltipUpload;
+            groupCell.fGroupUploadAndRatioField.cell.accessibilityLabel = tooltipUpload;
             groupCell.fGroupUploadAndRatioView.toolTip = tooltipUpload;
         }
 
@@ -417,6 +430,22 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
             tooltipGroup = [NSString localizedStringWithFormat:tooltipGroup, count];
         }
         groupCell.toolTip = tooltipGroup;
+
+        // Offer the mouse-only group status switch on the group name, which stays visible in either mode.
+        NSString* actionName = displayGroupRowRatio ? NSLocalizedString(@"Show transfer speeds", "Group row -> accessibility") :
+                                                      NSLocalizedString(@"Show ratio", "Group row -> accessibility");
+        __weak TorrentTableView* weakTable = self;
+        NSAccessibilityCustomAction* toggle = [[NSAccessibilityCustomAction alloc] initWithName:actionName handler:^BOOL {
+            TorrentTableView* table = weakTable;
+            if (!table || [table.fDefaults boolForKey:@"DisplayGroupRowRatio"] != displayGroupRowRatio)
+            {
+                return NO;
+            }
+            [table toggleGroupRowRatio];
+            return YES;
+        }];
+        groupCell.fGroupTitleField.cell.accessibilityCustomActions = @[ toggle ];
+        groupCell.fGroupTitleField.cell.accessibilityValue = [NSString stringWithFormat:@"%@, %@", groupName, tooltipGroup];
 
         return groupCell;
     }
@@ -698,9 +727,27 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
     return YES;
 }
 
+- (NSString*)controlLabelForTorrent:(Torrent*)torrent alternate:(BOOL)alternate
+{
+    if (torrent.active)
+    {
+        return NSLocalizedString(@"Pause the transfer", "Torrent Table -> tooltip");
+    }
+    if (alternate)
+    {
+        return NSLocalizedString(@"Resume the transfer right away", "Torrent cell -> button info");
+    }
+    return torrent.waitingToStart ? NSLocalizedString(@"Stop waiting to start", "Torrent cell -> button info") :
+                                    NSLocalizedString(@"Resume the transfer", "Torrent cell -> button info");
+}
+
 - (void)hoverEventBeganForView:(id)view
 {
-    NSInteger row = [self rowForView:view];
+    NSInteger const row = [self rowForView:view];
+    if (row < 0 || row >= self.numberOfRows || ![[self itemAtRow:row] isKindOfClass:Torrent.class])
+    {
+        return;
+    }
     Torrent* torrent = [self itemAtRow:row];
 
     BOOL minimal = [self.fDefaults boolForKey:@"SmallView"];
@@ -718,35 +765,9 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
     }
     else
     {
-        NSString* statusString;
-        if ([view isKindOfClass:[TorrentCellRevealButton class]])
-        {
-            statusString = NSLocalizedString(@"Show the data file in Finder", "Torrent cell -> button info");
-        }
-        else if ([view isKindOfClass:[TorrentCellControlButton class]])
-        {
-            if (torrent.active)
-                statusString = NSLocalizedString(@"Pause the transfer", "Torrent Table -> tooltip");
-            else
-            {
-                if (NSApp.currentEvent.modifierFlags & NSEventModifierFlagOption)
-                {
-                    statusString = NSLocalizedString(@"Resume the transfer right away", "Torrent cell -> button info");
-                }
-                else if (torrent.waitingToStart)
-                {
-                    statusString = NSLocalizedString(@"Stop waiting to start", "Torrent cell -> button info");
-                }
-                else
-                {
-                    statusString = NSLocalizedString(@"Resume the transfer", "Torrent cell -> button info");
-                }
-            }
-        }
-        else if ([view isKindOfClass:[TorrentCellActionButton class]])
-        {
-            statusString = NSLocalizedString(@"Change transfer settings", "Torrent Table -> tooltip");
-        }
+        NSString* statusString = [view isKindOfClass:[TorrentCellControlButton class]] ?
+            [self controlLabelForTorrent:torrent alternate:usesAlternateAction(NSEvent.modifierFlags)] :
+            [[view cell] accessibilityLabel];
 
         if (statusString)
         {
@@ -759,7 +780,11 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
 
 - (void)hoverEventEndedForView:(id)view
 {
-    NSInteger row = [self rowForView:[view superview]];
+    NSInteger const row = [self rowForView:view];
+    if (row < 0)
+    {
+        return;
+    }
 
     BOOL update = YES;
     BOOL minimal = [self.fDefaults boolForKey:@"SmallView"];
@@ -790,49 +815,113 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
     [self reloadVisibleRows];
 }
 
-- (IBAction)toggleControlForTorrent:(id)sender
+- (Torrent*)torrentForView:(NSView*)view
 {
-    Torrent* torrent = [self itemAtRow:[self rowForView:[sender superview]]];
-    if (torrent.active)
+    NSInteger const row = [self rowForView:view];
+    if (row < 0 || row >= self.numberOfRows)
+    {
+        return nil;
+    }
+
+    id item = [self itemAtRow:row];
+    TorrentCell* cell = [self viewAtColumn:0 row:row makeIfNecessary:NO];
+    return [item isKindOfClass:Torrent.class] && cell.objectValue == item ? item : nil;
+}
+
+- (void)toggleTorrent:(Torrent*)torrent alternate:(BOOL)alternate
+{
+    if (torrent.active || (torrent.waitingToStart && !alternate))
     {
         [self.fController stopTorrents:@[ torrent ]];
     }
+    else if (alternate)
+    {
+        [self.fController resumeTorrentsNoWait:@[ torrent ]];
+    }
     else
     {
-        if (NSEvent.modifierFlags & NSEventModifierFlagOption)
+        [self.fController resumeTorrents:@[ torrent ]];
+    }
+}
+
+- (BOOL)revealDataForTorrent:(Torrent*)torrent
+{
+    NSString* location = torrent.dataLocation;
+    if (!location)
+    {
+        return NO;
+    }
+
+    [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[ [NSURL fileURLWithPath:location] ]];
+    return YES;
+}
+
+- (NSArray<NSAccessibilityCustomAction*>*)accessibilityActionsForTorrentCell:(TorrentCell*)cell
+{
+    Torrent* torrent = [self torrentForView:cell];
+    if (!torrent || !cell.fControlButton.hidden || !cell.fControlButton.enabled)
+    {
+        return @[];
+    }
+
+    // Revalidate the row and the actual transfer state, even between two display updates.
+    __weak Torrent* weakTorrent = torrent;
+    __weak TorrentCell* weakCell = cell;
+    __weak TorrentTableView* weakTable = self;
+    BOOL const active = torrent.active;
+    BOOL const waiting = torrent.waitingToStart;
+    NSString* label = [self controlLabelForTorrent:torrent alternate:NO];
+    NSAccessibilityCustomAction* control = [[NSAccessibilityCustomAction alloc] initWithName:label handler:^BOOL {
+        TorrentTableView* table = weakTable;
+        TorrentCell* currentCell = weakCell;
+        Torrent* current = weakTorrent;
+        if (!current || !currentCell.fControlButton.enabled || [table torrentForView:currentCell] != current ||
+            current.active != active || current.waitingToStart != waiting)
         {
-            [self.fController resumeTorrentsNoWait:@[ torrent ]];
+            return NO;
         }
-        else if (torrent.waitingToStart)
-        {
-            [self.fController stopTorrents:@[ torrent ]];
-        }
-        else
-        {
-            [self.fController resumeTorrents:@[ torrent ]];
-        }
+
+        [table toggleTorrent:current alternate:NO];
+        return YES;
+    }];
+
+    if (!cell.fRevealButton.hidden || !cell.fRevealButton.enabled || !torrent.dataLocation)
+    {
+        return @[ control ];
+    }
+
+    NSAccessibilityCustomAction* reveal = [[NSAccessibilityCustomAction alloc]
+        initWithName:cell.fRevealButton.cell.accessibilityLabel handler:^BOOL {
+            TorrentTableView* table = weakTable;
+            TorrentCell* currentCell = weakCell;
+            Torrent* current = weakTorrent;
+            return current && currentCell.fRevealButton.enabled && [table torrentForView:currentCell] == current &&
+                [table revealDataForTorrent:current];
+        }];
+    return @[ control, reveal ];
+}
+
+- (IBAction)toggleControlForTorrent:(id)sender
+{
+    if (Torrent* torrent = [self torrentForView:sender])
+    {
+        [self toggleTorrent:torrent alternate:isAlternateClick(NSApp.currentEvent)];
     }
 }
 
 - (IBAction)revealTorrentFile:(id)sender
 {
-    Torrent* torrent = [self itemAtRow:[self rowForView:[sender superview]]];
-    NSString* location = torrent.dataLocation;
-    if (location)
-    {
-        NSURL* file = [NSURL fileURLWithPath:location];
-        [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[ file ]];
-    }
+    [self revealDataForTorrent:[self torrentForView:sender]];
 }
 
 - (IBAction)displayTorrentActionPopover:(id)sender
 {
-    if (self.fActionPopoverShown)
+    Torrent* torrent = [self torrentForView:sender];
+    if (self.fActionPopoverShown || !torrent)
     {
         return;
     }
 
-    Torrent* torrent = [self itemAtRow:[self rowForView:[sender superview]]];
     NSRect rect = [sender bounds];
 
     NSPopover* popover = [[NSPopover alloc] init];

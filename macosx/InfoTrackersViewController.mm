@@ -47,6 +47,10 @@ typedef NS_ENUM(NSInteger, TrackerSegmentTag) {
 - (void)awakeFromNib
 {
     [super awakeFromNib];
+    self.fTrackerAddRemoveControl.cell.accessibilityLabel = NSLocalizedString(@"Trackers", "Inspector -> tab");
+
+    self.fTrackerTable.accessibilityLabel = NSLocalizedString(@"Trackers", "InfoTrackersViewController -> accessibility");
+
     [self.fTrackerAddRemoveControl.cell setToolTip:NSLocalizedString(@"Add a tracker", "Inspector view -> tracker buttons")
                                         forSegment:TrackerSegmentTagAdd];
     [self.fTrackerAddRemoveControl.cell setToolTip:NSLocalizedString(@"Remove selected trackers", "Inspector view -> tracker buttons")
@@ -168,8 +172,26 @@ typedef NS_ENUM(NSInteger, TrackerSegmentTag) {
 
 - (NSCell*)tableView:(NSTableView*)tableView dataCellForTableColumn:(NSTableColumn*)tableColumn row:(NSInteger)row
 {
-    BOOL const tracker = [self.fTrackers[row] isKindOfClass:[TrackerNode class]];
-    return tracker ? self.fTrackerCell : [tableColumn dataCellForRow:row];
+    id item = self.fTrackers[row];
+    if ([item isKindOfClass:TrackerNode.class])
+    {
+        return self.fTrackerCell;
+    }
+
+    NSCell* cell = [tableColumn dataCellForRow:row];
+    if ([item isKindOfClass:NSDictionary.class])
+    {
+        cell = [cell copy];
+        cell.editable = NO;
+        cell.selectable = NO;
+        cell.accessibilityRole = NSAccessibilityStaticTextRole;
+    }
+    else if ([item isKindOfClass:NSString.class])
+    {
+        cell = [cell copy];
+        cell.accessibilityLabel = NSLocalizedString(@"Tracker address", "Inspector -> tracker address accessibility");
+    }
+    return cell;
 }
 
 - (CGFloat)tableView:(NSTableView*)tableView heightOfRow:(NSInteger)row

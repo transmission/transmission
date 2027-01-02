@@ -169,6 +169,9 @@
 /* Inspector view -> tracker buttons */
 "Add a tracker" = "Add a tracker";
 
+/* InfoActivityViewController -> accessibility */
+"Added" = "Added";
+
 /* Magnet link failed -> title */
 "Adding magnetized transfer failed." = "Adding magnetized transfer failed.";
 
@@ -179,6 +182,15 @@
 /* Filter Bar -> group filter menu
    Groups -> Button */
 "All Groups" = "All Groups";
+
+/* Preferences -> accessibility */
+"Allowed IP addresses" = "Allowed IP addresses";
+
+/* Preferences -> accessibility */
+"Alternative download limit in KB/s" = "Alternative download limit in KB/s";
+
+/* Preferences -> accessibility */
+"Alternative upload limit in KB/s" = "Alternative upload limit in KB/s";
 
 /* Tracker last announce */
 "Announce error" = "Announce error";
@@ -241,6 +253,9 @@
 /* notification description */
 "Bandwidth settings changed" = "Bandwidth settings changed";
 
+/* Preferences -> accessibility */
+"Blocklist URL" = "Blocklist URL";
+
 /* Groups -> Name */
 "Blue" = "Blue";
 
@@ -265,6 +280,9 @@
 /* Torrent -> status string */
 "Checking existing data" = "Checking existing data";
 
+/* Preferences -> accessibility */
+"Checking port" = "Checking port";
+
 /* Message window -> save button */
 "Clear" = "Clear";
 
@@ -273,6 +291,16 @@
 
 /* View menu -> Quick Look */
 "Close Quick Look" = "Close Quick Look";
+
+/* CreatorWindowController -> accessibility
+   Inspector -> accessibility */
+"Comment" = "Comment";
+
+/* InfoActivityViewController -> accessibility */
+"Completed" = "Completed";
+
+/* Preferences -> accessibility */
+"Completion script" = "Completion script";
 
 /* Blocklist -> message */
 "Connecting to site" = "Connecting to site";
@@ -294,6 +322,9 @@
    Create torrent -> select file */
 "Create Torrent File" = "Create Torrent File";
 
+/* Inspector -> accessibility */
+"Created on" = "Created on";
+
 /* quicklook creation info */
 "Created on %@" = "Created on %@";
 
@@ -303,14 +334,29 @@
 /* quicklook creation info */
 "Created with %@" = "Created with %@";
 
+/* CreatorWindowController -> accessibility */
+"Creating torrent file" = "Creating torrent file";
+
 /* Create torrent -> failed -> title */
 "Creation of \"%@\" failed." = "Creation of \"%@\" failed.";
+
+/* Inspector -> accessibility */
+"Creator" = "Creator";
+
+/* AboutWindowController -> accessibility */
+"Credits" = "Credits";
+
+/* Message window -> level */
+"Critical" = "Critical";
 
 /* Inspector -> peer -> status */
 "Currently downloading (interested and not choked)" = "Currently downloading (interested and not choked)";
 
 /* Inspector -> peer -> status */
 "Currently uploading (interested and not choked)" = "Currently uploading (interested and not choked)";
+
+/* Inspector -> accessibility */
+"Data file" = "Data file";
 
 /* Message window -> table column */
 "Date" = "Date";
@@ -350,11 +396,29 @@
    files tab -> tooltip */
 "Download" = "Download";
 
+/* Files -> download checkbox, file or folder name */
+"Download %@" = "Download %@";
+
+/* AddWindowController -> accessibility
+   InfoFileViewController -> accessibility */
+"Download all files" = "Download all files";
+
 /* Torrent disk space alert -> button */
 "Download Anyway" = "Download Anyway";
 
 /* notification title */
 "Download Complete" = "Download Complete";
+
+/* Preferences -> accessibility */
+"Download completion sound" = "Download completion sound";
+
+/* InfoOptionsViewController -> accessibility */
+"Download limit in KB/s" = "Download limit in KB/s";
+
+/* AddMagnetWindowController -> accessibility
+   AddWindowController -> accessibility
+   Preferences -> accessibility */
+"Download location" = "Download location";
 
 /* Blocklist -> message */
 "Download of the blocklist failed." = "Download of the blocklist failed.";
@@ -368,6 +432,9 @@
 /* Stats window -> label
    tracker peer stat */
 "Downloaded" = "Downloaded";
+
+/* StatsWindowController -> accessibility */
+"Downloaded this session" = "Downloaded this session";
 
 /* Filter Bar -> filter button
    Torrent -> status string */
@@ -388,6 +455,9 @@
 /* inspector -> web seed table -> header tool tip */
 "Downloading From Web Seed" = "Downloading From Web Seed";
 
+/* InfoActivityViewController -> accessibility */
+"Downloading time" = "Downloading time";
+
 /* Inspector -> Peers tab -> table row tooltip */
 "encrypted" = "encrypted";
 
@@ -400,6 +470,12 @@
    Torrent -> status string */
 "Error" = "Error";
 
+/* InfoActivityViewController -> accessibility */
+"Failed download" = "Failed download";
+
+/* Files -> accessibility */
+"File" = "File";
+
 /* Inspector -> tab
    Inspector view -> title */
 "Files" = "Files";
@@ -408,6 +484,19 @@
    inspector -> file filter
    Message window -> filter field */
 "Filter" = "Filter";
+
+/* AddWindowController -> accessibility
+   InfoFileViewController -> accessibility */
+"Filter files" = "Filter files";
+
+/* MessageWindowController -> accessibility */
+"Filter messages" = "Filter messages";
+
+/* Filter bar -> accessibility, search scope */
+"Filter transfers by %@" = "Filter transfers by %@";
+
+/* Files -> accessibility */
+"Folder" = "Folder";
 
 /* Inspector -> Peers tab -> table row tooltip */
 "From: cache" = "From: cache";
@@ -443,8 +532,16 @@
 /* Status Bar -> speed tooltip */
 "Global download limit" = "Global download limit";
 
+/* GlobalOptionsPopoverViewController -> accessibility
+   Preferences -> accessibility */
+"Global download limit in KB/s" = "Global download limit in KB/s";
+
 /* Status Bar -> speed tooltip */
 "Global upload limit" = "Global upload limit";
+
+/* GlobalOptionsPopoverViewController -> accessibility
+   Preferences -> accessibility */
+"Global upload limit in KB/s" = "Global upload limit in KB/s";
 
 /* Tracker last announce */
 "got %lu peers" = "got %lu peers";
@@ -461,8 +558,23 @@
 /* Groups -> Button */
 "Group" = "Group";
 
+/* GroupsPrefsController -> accessibility */
+"Group color" = "Group color";
+
+/* GroupsPrefsController -> accessibility */
+"Group download location" = "Group download location";
+
+/* GroupsPrefsController -> accessibility */
+"Group name" = "Group name";
+
 /* Preferences -> toolbar item title */
 "Groups" = "Groups";
+
+/* Inspector -> accessibility */
+"Hash" = "Hash";
+
+/* InfoActivityViewController -> accessibility */
+"Have" = "Have";
 
 /* View menu -> Filter Bar */
 "Hide Filter Bar" = "Hide Filter Bar";
@@ -485,11 +597,17 @@
 /* Legal alert -> button */
 "I Accept" = "I Accept";
 
+/* InfoOptionsViewController -> accessibility */
+"Idle seeding limit" = "Idle seeding limit";
+
 /* Add torrent -> same name -> message */
 "If you are attempting to use already existing data, the root data directory should be inside the destination directory." = "If you are attempting to use already existing data, the root data directory should be inside the destination directory.";
 
 /* Torrent -> eta string */
 "inactive" = "inactive";
+
+/* Preferences -> accessibility */
+"Incomplete download location" = "Incomplete download location";
 
 /* Message window -> level
    Message window -> level string */
@@ -513,8 +631,14 @@
 /* Inspector -> Peers tab -> peers */
 "Known:" = "Known:";
 
+/* InfoActivityViewController -> accessibility */
+"Last activity" = "Last activity";
+
 /* Tracker last announce */
 "Last Announce" = "Last Announce";
+
+/* Inspector -> accessibility */
+"Last location" = "Last location";
 
 /* Tracker last scrape */
 "Last Scrape" = "Last Scrape";
@@ -544,14 +668,35 @@
    Torrent -> progress string */
 "Magnetized transfer" = "Magnetized transfer";
 
+/* Preferences -> accessibility */
+"Maximum active downloads" = "Maximum active downloads";
+
+/* Preferences -> accessibility */
+"Maximum active seeds" = "Maximum active seeds";
+
+/* InfoOptionsViewController -> accessibility */
+"Maximum peer connections" = "Maximum peer connections";
+
+/* Preferences -> accessibility */
+"Maximum peers overall" = "Maximum peers overall";
+
+/* Preferences -> accessibility */
+"Maximum peers per transfer" = "Maximum peers per transfer";
+
 /* Transfer speed (megabytes per second) */
 "MB/s" = "MB/s";
 
 /* Message window -> table column */
 "Message" = "Message";
 
+/* MessageWindowController -> accessibility */
+"Message level" = "Message level";
+
 /* Message window -> title */
 "Message Log" = "Message Log";
+
+/* MessageWindowController -> accessibility */
+"Messages" = "Messages";
 
 /* files tab -> tooltip */
 "Multiple Priorities" = "Multiple Priorities";
@@ -572,6 +717,9 @@
 
 /* Prefs -> blocklist -> message */
 "Never" = "Never";
+
+/* Rename sheet -> accessibility */
+"New name" = "New name";
 
 /* Inspector -> tracker table */
 "New Tier" = "New Tier";
@@ -668,6 +816,9 @@
 /* Inspector -> Peers tab -> table row tooltip */
 "Partial Seed" = "Partial Seed";
 
+/* Preferences -> accessibility */
+"Password" = "Password";
+
 /* All toolbar item -> palette label */
 "Pause / Resume All" = "Pause / Resume All";
 
@@ -697,6 +848,9 @@
 /* Inspector -> peer -> status */
 "Peer is unchoking you, but you are not interested" = "Peer is unchoking you, but you are not interested";
 
+/* Preferences -> accessibility */
+"Peer listening port" = "Peer listening port";
+
 /* Inspector -> peer -> status */
 "Peer wants you to upload, but you do not want to (interested and choked)" = "Peer wants you to upload, but you do not want to (interested and choked)";
 
@@ -704,6 +858,19 @@
    Inspector view -> title
    Preferences -> toolbar item title */
 "Peers" = "Peers";
+
+/* Inspector -> piece map accessibility */
+"Piece availability: %1$d of %2$d sampled pieces available or complete" = "Piece availability: %1$d of %2$d sampled pieces available or complete";
+
+/* Inspector -> piece map accessibility */
+"Piece progress: %1$d of %2$d regions complete" = "Piece progress: %1$d of %2$d regions complete";
+
+/* CreatorWindowController -> accessibility */
+"Piece size" = "Piece size";
+
+/* InfoActivityViewController -> accessibility
+   Inspector -> accessibility */
+"Pieces" = "Pieces";
 
 /* Preferences -> Network -> port status */
 "Port check site is down" = "Port check site is down";
@@ -724,6 +891,9 @@
    file table -> header tool tip */
 "Priority" = "Priority";
 
+/* Files -> priority, file or folder name */
+"Priority for %@" = "Priority for %@";
+
 /* files tab -> tooltip */
 "Priority Not Available" = "Priority Not Available";
 
@@ -738,6 +908,9 @@
 
 /* Stats window -> label */
 "Program Started" = "Program Started";
+
+/* InfoActivityViewController -> accessibility */
+"Progress" = "Progress";
 
 /* Inspector -> Peers tab -> table row tooltip */
 "Progress: %@" = "Progress: %@";
@@ -777,6 +950,9 @@
 /* Preferences -> toolbar item title */
 "Remote" = "Remote";
 
+/* Preferences -> accessibility */
+"Remote access port" = "Remote access port";
+
 /* Removal confirm panel -> button
    Remove completed confirm panel -> button
    Remove toolbar item -> label
@@ -785,6 +961,9 @@
 
 /* Main window -> 3rd bottom left button (remove all) tooltip */
 "Remove all transfers that have completed seeding." = "Remove all transfers that have completed seeding.";
+
+/* Controller -> accessibility */
+"Remove completed transfers" = "Remove completed transfers";
 
 /* Remove toolbar item -> palette label */
 "Remove Selected" = "Remove Selected";
@@ -830,8 +1009,14 @@
 /* Stats window -> label */
 "Running Time" = "Running Time";
 
+/* StatsWindowController -> accessibility */
+"Running time this session" = "Running time this session";
+
 /* Message window -> save button */
 "Save" = "Save";
+
+/* CreatorWindowController -> accessibility */
+"Save location" = "Save location";
 
 /* Tracker last scrape */
 "Scrape error" = "Scrape error";
@@ -851,6 +1036,15 @@
 
 /* notification title */
 "Seeding Complete" = "Seeding Complete";
+
+/* Preferences -> accessibility */
+"Seeding completion sound" = "Seeding completion sound";
+
+/* InfoOptionsViewController -> accessibility */
+"Seeding ratio limit" = "Seeding ratio limit";
+
+/* InfoActivityViewController -> accessibility */
+"Seeding time" = "Seeding time";
 
 /* Torrent -> status string */
 "Seeding to %1$lu of %2$lu peers" = "Seeding to %1$lu of %2$lu peers";
@@ -908,6 +1102,9 @@
 /* View menu -> Inspector */
 "Show Inspector" = "Show Inspector";
 
+/* Group row -> accessibility */
+"Show ratio" = "Show ratio";
+
 /* View menu -> Status Bar */
 "Show Status Bar" = "Show Status Bar";
 
@@ -916,6 +1113,16 @@
 
 /* View menu -> Toolbar */
 "Show Toolbar" = "Show Toolbar";
+
+/* Group row -> accessibility */
+"Show transfer speeds" = "Show transfer speeds";
+
+/* AddWindowController -> accessibility
+   InfoFileViewController -> accessibility */
+"Skip all files" = "Skip all files";
+
+/* CreatorWindowController -> accessibility */
+"Source" = "Source";
 
 /* Dock item
    Status Bar -> speed tooltip */
@@ -927,14 +1134,39 @@
 /* notification title */
 "Speed Limit Auto Enabled" = "Speed Limit Auto Enabled";
 
+/* Preferences -> accessibility */
+"Speed limit days" = "Speed limit days";
+
+/* Preferences -> accessibility */
+"Speed limit end time" = "Speed limit end time";
+
 /* Main window -> 2nd bottom left button (turtle) tooltip */
 "Speed Limit overrides the total bandwidth limits with its own limits." = "Speed Limit overrides the total bandwidth limits with its own limits.";
+
+/* Preferences -> accessibility */
+"Speed limit start time" = "Speed limit start time";
 
 /* Torrent -> status string */
 "Stalled" = "Stalled";
 
+/* Preferences -> accessibility */
+"Stalled transfer timeout in minutes" = "Stalled transfer timeout in minutes";
+
+/* InfoActivityViewController -> accessibility */
+"State" = "State";
+
 /* Stats window -> title */
 "Statistics" = "Statistics";
+
+/* GlobalOptionsPopoverViewController -> accessibility
+   InfoOptionsViewController -> accessibility
+   Preferences -> accessibility */
+"Stop seeding after inactivity in minutes" = "Stop seeding after inactivity in minutes";
+
+/* GlobalOptionsPopoverViewController -> accessibility
+   InfoOptionsViewController -> accessibility
+   Preferences -> accessibility */
+"Stop seeding at ratio" = "Stop seeding at ratio";
 
 /* Torrent cell -> button info */
 "Stop waiting to start" = "Stop waiting to start";
@@ -1055,6 +1287,9 @@
 /* Torrent -> progress string */
 "torrent metadata needed" = "torrent metadata needed";
 
+/* Inspector -> accessibility */
+"Torrent privacy" = "Torrent privacy";
+
 /* stats total */
 "Total N/A" = "Total N/A";
 
@@ -1069,6 +1304,9 @@
 
 /* Filter Bar -> filter menu */
 "Tracker" = "Tracker";
+
+/* Inspector -> tracker address accessibility */
+"Tracker address" = "Tracker address";
 
 /* Torrent -> status string */
 "Tracker returned error" = "Tracker returned error";
@@ -1085,6 +1323,9 @@
 
 /* Inspector -> Peers tab -> peers */
 "Transfer Not Active" = "Transfer Not Active";
+
+/* Controller -> accessibility */
+"Transfer settings" = "Transfer settings";
 
 /* Preferences -> toolbar item title */
 "Transfers" = "Transfers";
@@ -1122,6 +1363,12 @@
 /* Save log panel -> default file name */
 "untitled" = "untitled";
 
+/* BlocklistDownloaderViewController -> accessibility */
+"Updating blocklist" = "Updating blocklist";
+
+/* InfoOptionsViewController -> accessibility */
+"Upload limit in KB/s" = "Upload limit in KB/s";
+
 /* Torrent table -> group row -> tooltip */
 "Upload speed" = "Upload speed";
 
@@ -1131,8 +1378,17 @@
 /* Torrent -> progress string */
 "uploaded %@ (Ratio: %@)" = "uploaded %1$@ (Ratio: %2$@)";
 
+/* StatsWindowController -> accessibility */
+"Uploaded this session" = "Uploaded this session";
+
 /* inspector -> peer table -> header tool tip */
 "Uploading To Peer" = "Uploading To Peer";
+
+/* Preferences -> accessibility */
+"Username" = "Username";
+
+/* AddWindowController -> accessibility */
+"Verifying local data" = "Verifying local data";
 
 /* Torrent -> status string */
 "Waiting to check existing data" = "Waiting to check existing data";
@@ -1146,6 +1402,9 @@
 /* Message window -> level
    Message window -> level string */
 "Warning" = "Warning";
+
+/* Preferences -> accessibility */
+"Watch folder" = "Watch folder";
 
 /* Drag overlay -> url */
 "Web Address" = "Web Address";

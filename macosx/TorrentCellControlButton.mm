@@ -5,6 +5,7 @@
 #import "TorrentCellControlButton.h"
 #import "TorrentTableView.h"
 #import "Torrent.h"
+#import "Utils.h"
 #import "TorrentCell.h"
 
 @interface TorrentCellControlButton ()
@@ -68,14 +69,14 @@
 - (void)updateImage
 {
     NSImage* controlImage;
-    Torrent* torrent = [self.torrentTableView itemAtRow:[self.torrentTableView rowForView:self]];
+    Torrent* torrent = self.torrentCell.objectValue;
     if (torrent.active)
     {
         controlImage = [NSImage imageNamed:[@"Pause" stringByAppendingString:self.controlImageSuffix]];
     }
     else
     {
-        if (NSApp.currentEvent.modifierFlags & NSEventModifierFlagOption)
+        if (usesAlternateAction(NSEvent.modifierFlags))
         {
             controlImage = [NSImage imageNamed:[@"ResumeNoWait" stringByAppendingString:self.controlImageSuffix]];
         }

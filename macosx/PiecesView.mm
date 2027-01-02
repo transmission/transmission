@@ -126,17 +126,17 @@ typedef struct PieceInfo
 
 - (void)setTorrent:(Torrent*)torrent
 {
-    _torrent = (torrent && !torrent.magnet) ? torrent : nil;
-    self.image = [[NSImage alloc] initWithSize:self.bounds.size];
-
+    _torrent = torrent && !torrent.magnet && torrent.pieceCount > 0 ? torrent : nil;
     [self clearView];
-    self.needsDisplay = YES;
 }
 
 - (void)clearView
 {
     fRenderedHashString = nil;
-    memset(&fPieceInfo, 0, sizeof(PieceInfo));
+    self.image = nil;
+    self.cell.accessibilityElement = NO;
+    self.cell.accessibilityLabel = nil;
+    fPieceInfo = {};
 }
 
 - (void)updateView
@@ -153,9 +153,17 @@ typedef struct PieceInfo
     // get the current state
     BOOL const showAvailability = [NSUserDefaults.standardUserDefaults boolForKey:@"PiecesViewShowAvailability"];
     int const numCells = static_cast<int>(MIN(_torrent.pieceCount, kMaxCells));
-    PieceInfo info;
+    if (numCells == 0)
+    {
+        [self clearView];
+        return;
+    }
+    PieceInfo info{};
     [self.torrent getAvailability:info.available size:numCells];
     [self.torrent getAmountFinished:info.complete size:numCells];
+
+    // Availability samples one piece per cell. Progress aggregates the region covered by the cell.
+    int matching = 0;
 
     // compute bounds and color of each cell
     int const across = static_cast<int>(ceil(sqrt(numCells)));
@@ -166,6 +174,7 @@ typedef struct PieceInfo
     NSMutableArray<NSColor*>* cellColors = [NSMutableArray arrayWithCapacity:numCells];
     for (int index = 0; index < numCells; index++)
     {
+        matching += showAvailability ? ![self isAvailabilityNone:info.available[index]] : [self isCompletenessDone:info.complete[index]];
         int const row = index / across;
         int const col = index % across;
 
@@ -181,24 +190,29 @@ typedef struct PieceInfo
     }
 
     // build an image with the cells
-    if (numCells > 0)
-    {
-        self.image = [NSImage imageWithSize:self.bounds.size flipped:NO drawingHandler:^BOOL(NSRect /*dstRect*/) {
-            NSRect cFillRects[kMaxCells];
-            for (int i = 0; i < numCells; ++i)
-            {
-                cFillRects[i] = cellBounds[i].rectValue;
-            }
-            NSColor* cFillColors[kMaxCells];
-            for (int i = 0; i < numCells; ++i)
-            {
-                cFillColors[i] = cellColors[i];
-            }
-            NSRectFillListWithColors(cFillRects, cFillColors, numCells);
-            return YES;
-        }];
-        self.needsDisplay = YES;
-    }
+    self.image = [NSImage imageWithSize:self.bounds.size flipped:NO drawingHandler:^BOOL(NSRect /*dstRect*/) {
+        NSRect cFillRects[kMaxCells];
+        for (int i = 0; i < numCells; ++i)
+        {
+            cFillRects[i] = cellBounds[i].rectValue;
+        }
+        NSColor* cFillColors[kMaxCells];
+        for (int i = 0; i < numCells; ++i)
+        {
+            cFillColors[i] = cellColors[i];
+        }
+        NSRectFillListWithColors(cFillRects, cFillColors, numCells);
+        return YES;
+    }];
+    self.needsDisplay = YES;
+
+    NSString* format = showAvailability ?
+        NSLocalizedString(@"Piece availability: %1$d of %2$d sampled pieces available or complete", "Inspector -> piece map accessibility") :
+        NSLocalizedString(@"Piece progress: %1$d of %2$d regions complete", "Inspector -> piece map accessibility");
+    NSString* summary = [NSString localizedStringWithFormat:format, matching, numCells];
+    self.image.accessibilityDescription = summary;
+    self.cell.accessibilityLabel = summary;
+    self.cell.accessibilityElement = YES;
 
     // save the current state so we can compare it later
     fPieceInfo = info;
