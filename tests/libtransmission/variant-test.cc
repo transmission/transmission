@@ -7,6 +7,7 @@
 #include <cerrno>
 #include <cstddef> // size_t
 #include <cstdint> // int64_t
+#include <limits>
 #include <map>
 #include <string>
 #include <string_view>
@@ -343,6 +344,23 @@ TEST_F(VariantTest, bencSortWhenSerializing)
     EXPECT_TRUE(var.has_value());
     EXPECT_EQ(std::data(In) + std::size(In), serde.end());
     EXPECT_EQ(ExpectedOut, serde.to_string(*var));
+}
+
+TEST_F(VariantTest, bencSerializesRealsAsStrings)
+{
+    auto serde = tr_variant_serde::benc();
+    EXPECT_EQ("8:0.250000"sv, serde.to_string(tr_variant{ 0.25 }));
+
+    // fixed notation writes every integer digit, so these are > 300 chars long
+    for (auto const val : { 1e300, std::numeric_limits<double>::max(), std::numeric_limits<double>::lowest() })
+    {
+        auto const benc = serde.to_string(tr_variant{ val });
+        auto var = serde.parse(benc);
+        ASSERT_TRUE(var.has_value()) << benc;
+        auto const parsed = var->value_if<double>();
+        ASSERT_TRUE(parsed.has_value()) << benc;
+        EXPECT_EQ(val, *parsed) << benc;
+    }
 }
 
 TEST_F(VariantTest, bencMalformedTooManyEndings)
