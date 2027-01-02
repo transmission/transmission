@@ -114,3 +114,13 @@ TEST_F(UtilsTest, ratioToString)
         ASSERT_EQ(tr_strratio(input, "None", "inf"), expected);
     }
 }
+
+TEST_F(UtilsTest, stripTrailingSlashes)
+{
+    EXPECT_EQ(tr_strv_strip_trailing_slashes("/a/b/"), "/a/b");
+    EXPECT_EQ(tr_strv_strip_trailing_slashes("/a/b///"), "/a/b");
+    EXPECT_EQ(tr_strv_strip_trailing_slashes("/a/b"), "/a/b");
+    EXPECT_EQ(tr_strv_strip_trailing_slashes("/"), "/");
+    EXPECT_EQ(tr_strv_strip_trailing_slashes("//"), "/");
+    EXPECT_EQ(tr_strv_strip_trailing_slashes(""), "");
+}

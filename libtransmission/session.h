@@ -64,6 +64,7 @@
 #include "libtransmission/tr-macros.h"
 #include "libtransmission/types.h"
 #include "libtransmission/utils-ev.h"
+#include "libtransmission/utils.h"
 #include "libtransmission/verify.h"
 #include "libtransmission/web.h"
 
@@ -500,7 +501,7 @@ public:
 
     void setDownloadDir(std::string_view dir)
     {
-        settings_.download_dir = dir;
+        settings_.download_dir = tr_strv_strip_trailing_slashes(dir);
     }
 
     // default trackers
@@ -527,7 +528,7 @@ public:
 
     void setIncompleteDir(std::string_view dir)
     {
-        settings_.incomplete_dir = dir;
+        settings_.incomplete_dir = tr_strv_strip_trailing_slashes(dir);
     }
 
     [[nodiscard]] constexpr auto useIncompleteDir() const noexcept
